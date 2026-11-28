@@ -3,7 +3,7 @@
 **Owner:** Justin O'Neal
 **Classification of this workspace:** UNCLASSIFIED — open-source information only
 **Platform:** Mac Mini M5 Pro, local-first
-**Last updated:** 2026-11-13
+**Last updated:** 2026-11-28
 
 ---
 
@@ -12,6 +12,30 @@
 A personal, unclassified OSINT workspace that collects, geolocates, and analyzes open-source reporting on transnational criminal organizations (TCOs) operating between Central America and the U.S. Southwest Border. It gives the owner an initial look before their own analysis. It complements, and never substitutes for or ingests from, official systems (ADR 0008).
 
 **Audience:** the owner, for personal use. Code and UI stay presentable to a professional audience.
+
+## Status (2026-11-28)
+
+**Where we are.** Phases 0–2 are complete (the Phase 2 extraction gate passed on 2026-11-19 at 88.1% strict precision). Phase 3 is built and in its exit review on draft PR #5:
+
+| Phase 3 exit criterion | State |
+|---|---|
+| ≥ 85% strict precision on UxS and energy samples | Met: UxS 291/292, energy 390/393; accepted by the owner 2026-11-25. Labels are mostly ACLED; news-extraction precision is thinly sampled (8 UxS, 4 energy) |
+| Zero person-safeguard violations | Met: 42/42 person labels, none violated |
+| IRs 8 and 9 answerable from the dashboard with cited records | Walked through 2026-11-28. IR 8: PIRs 1, 2, 6 and 7 answered; 3–5 (procurement, training sites, facilitators) thin. IR 9: the electricity panel now shows reported grid interactions (70) and indicators (386) on separate tabs, but no reported theft case exists: a collection gap, now targeted by topic search and a Dataminr electricity list. **Owner decision pending:** pass with caveats, or wait for the new collection |
+
+**Built since the walkthrough (2026-11-28):** electricity panel tabs (ADR 0014 step 8); topic search over GDELT and Marginalia with an owner leads review (ADR 0010 amendment 5); per-list Dataminr gap checks; emerging-pattern candidates for IR 7, layers 1–2 (ADR 0015).
+
+**Next, in order:**
+1. **Close Phase 3:** the owner's gate decision; then mark PR #5 ready.
+2. **Keep the new collection healthy:** first GDELT topic-search success (rate-limited so far); the first Dataminr electricity digest parses as its own list; review search leads and register useful sites.
+3. **ADR 0015 follow-ups:** weekly layer 3 notes once candidates have run two weeks (from about 2026-12-12); news phrases start when that corpus has 100 older records (about late December).
+4. **Owner exports:** the PiX organization dataset; earlier PiX event history if available.
+5. **Phase 3b, IR 8 depth** (December–January): the owner's drone coding scheme first, then new fields, diffusion-carrier tags, blind validation and the collection matrix (roadmap below).
+6. **Phase 4** (precursors and routes), about a month later than first planned.
+
+**Open owner items:** three stale UxS labels to re-review (MEX110778, MEX97201, MEX97264); Dataminr tuning; the paused GDELT feeds (Milenio, Noroeste, Latinus, Energía Estratégica); the drone coding scheme for Phase 3b (it also answers the audit's open questions, in `docs/capstone_alignment_audit.md`); confirming that ACLED's consent covers a course paper and briefing.
+
+**Known data limits:** ACLED event-level data lags about 12 months (newest 2025-11); news collection starts 2026-11-11, so 2025-11 to 2026-10 is covered only by ACLED weekly counts. GDELT throttles this client often.
 
 ## 2. Intelligence requirements (IRs)
 
@@ -50,8 +74,8 @@ IRs 4 and 5 form one supply chain (ports → labs → corridors → crossings) a
 | Official bulletins (Guardia Nacional, Defensa, SSPC with SEMAR and FGR) and ~40 robots-cleared outlets: Mexican national and regional press, drone, defense and energy press, blogs | UxS and electricity-theft cases, seizures, prosecutions | 8, 9 | 3 | Listing pages and RSS; terms recorded per feed; CFE via GDELT and press (ADR 0010) |
 | Pixtoday.net exports (events, organization profiles; precursor entities in Phase 4) | Geocoded cartel events incl. drone use; cited organization profiles | 8, 9, 1 | 3 | Owner exports and file import; owner-reported permission; low Admiralty for social-media-derived events (ADR 0010) |
 | Telegram public channels | — | — | — | Owner holds a written agreement from Telegram (ADR 0010, Amendment 1); collected through Dataminr First Alert digests (ADR 0012) |
-| Dataminr First Alert digests | 2 | 12 h windows, delivered twice a day | Email digests → local inbox | Owner's personal licence and written permission (ADR 0012); reliability D |
-| Marginalia Search API + GDELT taxonomy queries | Framework taxonomy over blogs, small sites and news | 8, 9 | 3 | Free non-commercial key; Mojeek is the paid fallback (ADR 0010) |
+| Dataminr First Alert digests (lists: Southern Border; electricity theft) | Social-media, Telegram and press alerts | 1, 3, 8, 9 | 2 | Email digests in 6-hour windows → local inbox, imported daily; owner's personal licence and written permission (ADR 0012); reliability D; gaps checked per list |
+| Marginalia Search API + GDELT taxonomy queries | Framework taxonomy over blogs, small sites and news (topics: energy, UxS) | 8, 9 | 3 | Built 2026-11-28 (ADR 0010 amendment 5): only registered feed sites are fetched; other hits wait as leads for the owner. Free non-commercial Marginalia key; Mojeek is the paid fallback |
 | ACLED weekly aggregates (owner download) | Weekly event and fatality counts by admin1 and sub-event type, covering the event-level release lag | 1, 2, 3, 7 | 2 | Joined with ACLED events into one weekly series; ADR 0006 terms (ADR 0011) |
 | Strategic-competition sites (owner download; Pixtoday-compiled, cited) | Chinese, Russian and Iranian ports, logistics, drone retail and installations in MX/CA | 4, 8 | 4 | Context layer only; partner security sites dropped under rule 4 (ADR 0011) |
 | UN Comtrade | Monthly Mexico imports by HS code and partner (precursors; drones and mining hardware) | 4, 8, 9 | 4 | Free tier with registration |
@@ -118,6 +142,7 @@ PostgreSQL + PostGIS  ◄──►  FastAPI  ◄──►  React + MapLibre/deck
 9. **UxS panel** — map and trend of reported drone, UGV and USV activity by platform, mission and actor; escalation-ladder view; procurement and training reporting
 10. **Electricity-theft panel** — reported cases by method, powered activity and facilitator; map and trend; no suspect-site inference
 11. **Person view** — people as open sources link them to TCO activity, every attribute cited and graded; U.S. persons hidden by default (ADR 0008)
+12. **Emerging patterns** — candidate firsts, rising shares and rising phrases for the owner's review; a candidate becomes an indicator only when the owner writes it into framework §4 (IR 7; ADR 0015)
 
 ## 9. Phased roadmap
 
@@ -158,6 +183,23 @@ PostgreSQL + PostGIS  ◄──►  FastAPI  ◄──►  React + MapLibre/deck
 - Re-extraction through the Batch API
 
 **Exit criteria:** IRs 8 and 9 answerable from the dashboard with cited records; ≥ 85% strict precision on the new fields over a labeled UxS sample and, separately, a labeled energy sample (50 records each; ADR 0009 amendment 1); zero labeled person-safeguard violations (contact details, victims or journalists recorded as persons, uncited attributes).
+
+### Phase 3b — IR 8 depth (~December 2026 – January 2027)
+IR 8 is the top priority (ADR 0009), and its weakest part is how capability spreads: PIRs 3–5 (procurement, training sites, facilitators) have almost no records. This block deepens IR 8 before Phase 4. It also serves the owner's INTV 498 capstone on cartel drone capability (due May 2027; feasibility audit in `docs/capstone_alignment_audit.md`). Work that serves only the capstone is kept small.
+
+- **Coding scheme first:** the owner drafts the drone incident coding scheme. Its fields and definitions are recorded in an ADR (owner judgment) before any schema or prompt change.
+- **Incident fields** from that scheme. Candidates from the audit: effect category (control or coercion versus attrition), target category (security forces, civilians, rivals, infrastructure; rule 4 allows the category, never units or positions), injured and drone-caused casualties as distinct from event totals, displacement indicator, and a fiber-optic platform value.
+- **Diffusion-carrier tags** for PIRs 3–5: procurement channel, component seizures (spools, batteries, motors), training reports, alliance-transfer reports, foreign-training and veteran allegations, online footage or tutorials, and regulation of drone sales. Named facilitators follow the person safeguards (ADR 0013).
+- **Claims kept apart from incidents:** allegations, such as foreign training pipelines, are stored as graded claims with their source, never as events.
+- **New extraction prompt version** with the ADR 0014 procedure (three runs over a fixed document set, compared with the current prompt), then re-extraction of drone records through the Batch API, including the ACLED drone pass.
+- **Blind validation:** export a stratified sample with the model's codes hidden, import the owner's codes, report agreement (Cohen's kappa) and precision and recall per field. This also widens the thin news-extraction sample behind the Phase 3 gate.
+- **Collection matrix:** PIR → indicator → source → coverage, with a gap view (the collection-management half of IR 7, next to ADR 0015's candidates).
+- **Small capstone pieces (about a day):** CSV export of drone records with their codebook, a dated read-only snapshot, and an author field with an APA citation per document.
+- **Time series:** state the 2025-11 to 2026-10 gap explicitly. ACLED's ~12-month release lag closes part of it by early 2027; an earlier PiX export, if the owner can get one, covers more; ACLED weekly counts bridge the rest.
+
+**Boundaries:** counter-UAS interaction stays out of the dashboard (hard rule 4); the paper can draw on published literature for it. ACLED-derived figures go into the course paper or briefing only after the owner confirms ACLED's consent covers them (ADR 0006). The owner's coding and judgments are the owner's analysis; the dashboard supplies cited records and a measured extraction baseline.
+
+**Exit criteria:** IR 8 PIRs 3–5 answerable from the dashboard with cited records, or their absence documented as a collection gap; blind validation reported per field on a stratified sample; drone records exportable with their codebook as a dated snapshot. Target for the owner's data freeze: about March 2027.
 
 ### Phase 4 — Precursors and routes (~3 weeks)
 - `chemical_watchlist.yaml` with HS-code mapping (DEA SSL, INCB, InSight Crime)
@@ -208,3 +250,9 @@ PostgreSQL + PostGIS  ◄──►  FastAPI  ◄──►  React + MapLibre/deck
 | 9 | Phase 3 sources: Guardia Nacional, Defensa and SSPC bulletins; ~40 robots-cleared outlets in vetted batches; Pixtoday.net by owner export (permission covers Claude); Marginalia and GDELT for search; Telegram excluded by its public terms, then allowed under the owner's written agreement pending a collection method (ADR 0010, Amendment 1) | 2026-11-13 |
 | 10 | ACLED weekly aggregates (owner download) joined with historical ACLED events into one weekly admin1 series; Chinese, Russian and Iranian sites as a cited Phase 4 context layer, partner security sites dropped (ADR 0011) | 2026-11-16 |
 | 11 | Dataminr First Alert by email digest (no API): the owner's Gmail connector drops digests in a local inbox; written permission covers Claude processing and indefinite retention; X protest alerts dropped; criminal or deliberate harm to critical infrastructure (energy, water, communications, transport hubs) kept past the local filter for all sources (ADR 0012) | 2026-11-17 |
+| 12 | Person records schema, extraction and safeguards; reversible merges (ADR 0013, amendment 1 on 2026-11-22) | 2026-11-20 |
+| 13 | Criminal interaction with the grid in three layers: reported interactions, indicators, municipal assessments (ADR 0014) | 2026-11-22 |
+| 14 | Phase 3 labeling gate accepted as passed (UxS 99.7%, energy 99.2%, persons 42/42) | 2026-11-25 |
+| 15 | Topic search over GDELT and Marginalia; hits on unregistered sites kept as leads, never fetched (ADR 0010 amendment 5) | 2026-11-28 |
+| 16 | Emerging-pattern detection for IR 7: layers 1–2 now for IRs 8 and 9, owner promotes indicators into framework §4 (ADR 0015) | 2026-11-28 |
+| 17 | Phase 3b, IR 8 depth, added before Phase 4: coding scheme, diffusion-carrier tags, blind validation, collection matrix; aligned with the owner's INTV 498 capstone; Phase 4 moves about a month | 2026-11-28 |
