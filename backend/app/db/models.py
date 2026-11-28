@@ -837,6 +837,43 @@ class SearchLead(TimestampMixin, Base):
     document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
 
 
+# Emerging-pattern candidates (ADR 0015, IR 7). Detector output for the owner's review: never a
+# finding, never an indicator until the owner writes it into framework §4.
+PATTERN_TOPICS = ("uxs", "energy")
+PATTERN_KINDS = ("first", "first_in_state", "share_shift", "emerging_term")
+PATTERN_STATUSES = ("new", "watch", "dismissed", "promoted")
+
+
+class PatternCandidate(TimestampMixin, Base):
+    """One candidate pattern, refreshed by each detector run (``app.analytics.patterns``).
+
+    ``(topic, kind, key, scope)`` identifies it across runs. ``active`` is whether it met the
+    thresholds on the latest run; ``evidence`` holds the counts and the record IDs it rests on.
+    ``status`` is the owner's (ADR 0015); the detector never changes it."""
+
+    __tablename__ = "pattern_candidates"
+    __table_args__ = (
+        UniqueConstraint("topic", "kind", "key", "scope", name="uq_pattern_candidates_identity"),
+        _check_in("topic", PATTERN_TOPICS, "topic"),
+        _check_in("kind", PATTERN_KINDS, "kind"),
+        _check_in("status", PATTERN_STATUSES, "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(24))
+    key: Mapped[str] = mapped_column(String(200))
+    scope: Mapped[str] = mapped_column(String(128), default="")  # a state, or "" for the AOI
+    label: Mapped[str] = mapped_column(Text)
+    score: Mapped[float]
+    evidence: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    as_of: Mapped[dt.date]
+    active: Mapped[bool] = mapped_column(default=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="new")
+    first_detected_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+    last_detected_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+
+
 class Annotation(TimestampMixin, Base):
     """Analyst notes. Never sent to any external API (CLAUDE.md LLM pipeline rules)."""
 

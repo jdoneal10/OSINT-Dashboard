@@ -6,6 +6,7 @@ import HealthIndicator from './HealthIndicator'
 const NAV = [
   { to: '/', label: 'Operational map', end: true },
   { to: '/priority', label: 'UxS & electricity', end: false },
+  { to: '/patterns', label: 'Emerging patterns', end: false },
   { to: '/border', label: 'Border panel', end: false },
   { to: '/threats', label: 'Border threats', end: false },
   { to: '/news', label: 'News feed', end: false },

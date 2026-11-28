@@ -11,6 +11,7 @@
   GDELT topic search (ADR 0010 amendment 5) takes the cycle's last slot, so GDELT never sees
   two of our requests at once
 - search-marginalia: daily 14:30; Marginalia topic search (ADR 0010 amendment 5)
+- patterns: daily 15:00; emerging-pattern candidates for IRs 8 and 9 (ADR 0015, local)
 - pipeline: every 30 minutes at :10/:40; dedupe, local filter, Haiku extract, cluster,
   Admiralty, Sonnet analyze. The Claude gateway checks the monthly budget before every call
   and pauses the API stages at the threshold; the local stages keep running.
@@ -39,6 +40,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import func, select
 
+from app.analytics import patterns
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.models import Alert, CrimeIncidence, IngestRun
@@ -163,6 +165,7 @@ SCHEDULED_JOBS: list[tuple[str, Callable[[], object], CronTrigger]] = [
     ("cbp", cbp.run_remote, CronTrigger(hour=12, minute=0, timezone="UTC")),
     ("news-feeds", news_feeds, CronTrigger(minute=5, timezone="UTC")),
     ("news-gdelt", news_gdelt, CronTrigger(hour="*/6", minute=20, timezone="UTC")),
+    ("patterns", patterns.run, CronTrigger(hour=15, minute=0, timezone="UTC")),
     (
         "search-marginalia",
         functools.partial(search.run_search, "marginalia"),

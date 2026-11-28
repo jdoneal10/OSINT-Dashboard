@@ -487,6 +487,55 @@ export interface UxsSummary extends TopicSummary {
   ladder_note: string
 }
 
+/** /patterns/candidates (ADR 0015, IR 7): detector output for the owner's review, never findings. */
+export type PatternKind = 'first' | 'first_in_state' | 'share_shift' | 'emerging_term'
+
+export interface PatternEvidence {
+  records: number
+  acled_records?: number
+  independent_sources: number
+  outlets?: string[]
+  places: number
+  dates: number
+  first_seen: string
+  last_seen: string
+  event_ids: number[]
+  document_ids: number[]
+  recent_share?: number
+  baseline_share?: number
+  corpus?: 'news' | 'acled'
+}
+
+export interface PatternCandidate {
+  id: number
+  topic: 'uxs' | 'energy'
+  kind: PatternKind
+  key: string
+  scope: string
+  label: string
+  score: number
+  evidence: PatternEvidence
+  as_of: string
+  active: boolean
+  status: 'new' | 'watch' | 'dismissed' | 'promoted'
+  first_detected_at: string
+  last_detected_at: string
+}
+
+export interface PatternCandidates {
+  items: PatternCandidate[]
+  as_of: string | null
+  /** Candidates resting on ACLED records: the view then carries ACLED attribution. */
+  acled_events: number
+  /** topic -> corpus -> how many older records layer 2 has, and how many it needs. */
+  term_baselines: Record<
+    string,
+    Record<string, { baseline: number; recent: number; needed: number }>
+  >
+  caveat: string
+  thresholds: string
+}
+
 /** /priority/electricity (ADR 0014): each layer counted on its own, never merged. */
 export interface ElectricitySummary {
   /** Layer 1: reported grid interactions, theft as one kind. */

@@ -24,6 +24,7 @@ from app.api import (
     health,
     labels,
     llm,
+    patterns,
     persons,
     priority,
     reference,
@@ -79,6 +80,7 @@ def create_app() -> FastAPI:
         charts,
         persons,
         priority,
+        patterns,
     ):
         app.include_router(module.router)
     return app

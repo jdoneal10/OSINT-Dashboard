@@ -1,6 +1,6 @@
 # ADR 0015: Emerging-pattern detection for indications and warning (IR 7)
 
-- **Status:** Accepted by the owner, 2026-11-28, for layers 1 and 2 and the Candidates page (see Owner decisions). Layer 3 follows after two weeks of candidates; layer 2a only if raw-text detection proves too noisy. The framework has an "Indicator candidates" section (§4) for promoted items.
+- **Status:** Accepted by the owner, 2026-11-28, for layers 1 and 2 and the Candidates page (see Owner decisions). **Built 2026-11-28:** `app/analytics/patterns.py` (daily at 15:00 UTC), `/patterns/candidates`, the Emerging patterns page (migration 0024). Layer 3 follows after two weeks of candidates; layer 2a only if raw-text detection proves too noisy. The framework has an "Indicator candidates" section (§4) for promoted items.
 - **Relates to:** PLAN.md IR 7 and Phase 5 (alerts), ADR 0008 (hard rules), ADR 0009 (priority
   tiers), ADR 0010 amendment 5 (topic search), ADR 0014 (layers kept apart; assessments as
   analysis), owner framework `docs/framework/uxs-and-electricity-theft.md`.
@@ -157,3 +157,30 @@ once).
 5. **Framework:** yes. Promoted indicators are recorded in framework §4, "Indicator candidates",
    with their date, the owner's wording, the records that prompted them and the changes they call
    for, all labeled as owner judgment.
+
+## Build notes (2026-11-28)
+Decisions made while building, each checked against a backtest:
+
+- **ACLED's cited outlets are its sources.** ACLED is an aggregator: each record names the outlets
+  it rests on ("Milenio; El Norte"). Counted as one source, ACLED could never meet the
+  two-source threshold, and no backtest would work. Each outlet ACLED cites counts once, and not
+  again when the same outlet is also a document source; relays of one post still count once.
+- **States are compared by code.** ACLED writes "Mexico" and "Veracruz de Ignacio de la Llave",
+  the news extraction "State of Mexico" and "Veracruz"; by name, those looked like firsts.
+- **Ladder rungs.** Rungs 3, 4 and 6–8 restate a platform, payload or capability feature, so only
+  rung 5 (an FPV carrying explosives) is a feature of its own.
+- **Phrases come from the sources' own words and stay within one corpus.** Event descriptions
+  are written by extraction, so their wording ("does not name", "the text does") is the model's;
+  layer 2 reads the outlet's text (translated) for news and ACLED's note for ACLED. ACLED notes
+  and news articles are written differently, so each corpus is compared only with its own
+  history, and a corpus needs 100 older records before its phrases are compared. On 2026-11-28
+  the news corpus has 3–4 (UxS, energy), so news phrases start in about a month.
+- **Exclusions.** Phrases never cross a sentence or clause break. Phrases with a security-force
+  word (rule 4, including counter-drone terms), a person's name (ADR 0013), a place name from the
+  records, or a framework taxonomy term are never candidates.
+- **Backtest.** As of 2024-09-30 the detector flags the rising share of deliberate outages and
+  sabotage (26 records, 6 independent sources, 15 places: the July 2024 Chiapas roadblocks) and
+  CJNG's rising share of drone events. As of 2025-06-30 it flags rising fuel-theft indicators and
+  the phrase "hazardous materials" beside drone explosive devices (June 2025). As of 2026-11-28 it
+  finds one candidate: FPV platforms reported for the first time (2026-10-04 and 2026-11-18, two
+  sources).

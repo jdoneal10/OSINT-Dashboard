@@ -37,6 +37,7 @@ import type {
   SeizureSeries,
   SourceCount,
   ElectricitySummary,
+  PatternCandidates,
   UxsSummary,
 } from './types'
 
@@ -102,6 +103,8 @@ export const api = {
     getJson<UxsSummary>(`/priority/uxs${toQuery(params)}`, init),
   priorityElectricity: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<ElectricitySummary>(`/priority/electricity${toQuery(params)}`, init),
+  patternCandidates: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<PatternCandidates>(`/patterns/candidates${toQuery(params)}`, init),
   persons: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<PersonPage>(`/persons${toQuery(params)}`, init),
   person: (id: number, params: Record<string, unknown>, init?: RequestInit) =>

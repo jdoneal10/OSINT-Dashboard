@@ -11,6 +11,7 @@ import MergeReviewPage from './pages/MergeReviewPage'
 import NewsPage from './pages/NewsPage'
 import PersonPage from './pages/PersonPage'
 import PersonsPage from './pages/PersonsPage'
+import PatternsPage from './pages/PatternsPage'
 import PriorityPage from './pages/PriorityPage'
 import UxsLabelingPage from './pages/UxsLabelingPage'
 
@@ -27,6 +28,7 @@ export const routes: RouteObject[] = [
       { path: 'clusters/:id', element: <ClusterPage /> },
       { path: 'priority', element: <PriorityPage /> },
       { path: 'priority/:topic', element: <PriorityPage /> },
+      { path: 'patterns', element: <PatternsPage /> },
       { path: 'persons', element: <PersonsPage /> },
       { path: 'persons/review', element: <MergeReviewPage /> },
       { path: 'persons/:id', element: <PersonPage /> },

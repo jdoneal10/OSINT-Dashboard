@@ -18,6 +18,7 @@ def test_scheduler_registers_source_jobs() -> None:
     assert set(jobs) == {
         "heartbeat", "acled-events", "acled-deleted", "cbp", "news-feeds", "news-gdelt",
         "dataminr", "pipeline", "designations", "sesnsp-reminder", "search-marginalia",
+        "patterns",
     }  # fmt: skip
     assert "hour='14'" in str(jobs["search-marginalia"].trigger)
     assert "hour='11'" in str(jobs["acled-events"].trigger)

@@ -241,6 +241,13 @@ export const usePriorityUxs = (params: Record<string, unknown>) =>
     placeholderData: keepPreviousData,
   })
 
+export const usePatternCandidates = (params: Record<string, unknown>) =>
+  useQuery({
+    queryKey: ['patterns', 'candidates', params],
+    queryFn: ({ signal }) => api.patternCandidates(params, { signal }),
+    placeholderData: keepPreviousData,
+  })
+
 export const usePriorityElectricity = (params: Record<string, unknown>) =>
   useQuery({
     queryKey: ['priority', 'electricity', params],
