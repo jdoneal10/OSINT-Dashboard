@@ -181,3 +181,60 @@ def test_stalled_digests_raise_one_alert(seeded: Session, raw_dir: Path) -> None
     assert len(stalled) == 1
     assert stalled[0].linked_records["newest_window_end"] == "2026-11-17T06:00:00+00:00"
     assert dataminr._check_stalled(now=dt.datetime(2026, 11, 17, 7, tzinfo=UTC)) is False
+
+
+def _other_list(src: Path, dest: Path, window: str) -> Path:
+    """A synthetic digest from a second First Alert list covering ``window`` (HST)."""
+    text = src.read_text().replace(
+        "Southern Border | November 16, 14:00 - November 16, 16:00",
+        f"Electricity Theft | November 16, {window}",
+    )
+    dest.write_text(text.replace("\nSouthern Border\n", "\nElectricity Theft\n"))
+    return dest
+
+
+def test_gaps_and_stalls_are_checked_per_list(
+    seeded: Session, raw_dir: Path, tmp_path: Path
+) -> None:
+    # The second list covers 16:00-18:00, the hour the first list is missing; that must not
+    # hide the first list's gap. Its own windows have no gap.
+    covering = _other_list(FIRST, tmp_path / "03_energy.txt", "16:00 - November 16, 18:00")
+    _inbox(raw_dir, FIRST, SECOND, covering)
+    assert dataminr.run_inbox() == 0
+    gaps = seeded.scalars(select(Alert).where(Alert.rule == "feed_gap")).all()
+    assert [g.linked_records["watchlist"] for g in gaps] == ["Southern Border"]
+    assert "Southern Border digest missing" in gaps[0].summary
+    # Shared alerts are stored once, whichever list delivered them.
+    assert len(seeded.scalars(select(Document)).all()) == 5
+
+    seeded.execute(delete(Alert).where(Alert.rule == "feed_stalled"))
+    seeded.commit()
+    late = dt.datetime(2026, 11, 17, 6, tzinfo=UTC) + dt.timedelta(hours=dataminr.STALL_HOURS)
+    assert dataminr._check_stalled(now=late) is True
+    stalled = seeded.scalars(select(Alert).where(Alert.rule == "feed_stalled")).all()
+    assert sorted(a.linked_records["watchlist"] for a in stalled) == [
+        "Electricity Theft",
+        "Southern Border",
+    ]
+    assert dataminr._check_stalled(now=late + dt.timedelta(hours=1)) is False
+
+
+def test_alerts_raised_before_lists_were_named_are_not_repeated(
+    seeded: Session, raw_dir: Path
+) -> None:
+    seeded.add(
+        Alert(
+            rule="feed_gap",
+            severity=1,
+            summary="Dataminr digest missing (old wording)",
+            linked_records={
+                "job": "dataminr",
+                "gap_start": "2026-11-17T02:00:00+00:00",
+                "gap_end": "2026-11-17T04:00:00+00:00",
+            },
+        )
+    )
+    seeded.commit()
+    _inbox(raw_dir, FIRST, SECOND)
+    dataminr.run_inbox()
+    assert len(seeded.scalars(select(Alert).where(Alert.rule == "feed_gap")).all()) == 1

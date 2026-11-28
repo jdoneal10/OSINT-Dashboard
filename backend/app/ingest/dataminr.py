@@ -432,7 +432,9 @@ def run_inbox(files: list[Path] | None = None, *, remove: bool | None = None) ->
             if remove:
                 path.unlink()
         windows = [
-            (f["window_start"], f["window_end"]) for f in run.params["files"] if "window_end" in f
+            (f.get("watchlist", ""), f["window_start"], f["window_end"])
+            for f in run.params["files"]
+            if "window_end" in f
         ]
         run.params["gaps"] = _alert_gaps(windows)
         if failed:
@@ -447,8 +449,13 @@ def run_inbox(files: list[Path] | None = None, *, remove: bool | None = None) ->
 # --------------------------------------------------------------------------- monitoring
 
 
-def _recorded_windows(session: Session, since: dt.datetime) -> list[tuple[str, str]]:
-    out: list[tuple[str, str]] = []
+# A First Alert account can send several lists (watchlists), each with its own digests; gaps
+# and stalls are checked per list so one list's digests never hide another's missing ones.
+Window = tuple[str, str, str]  # (watchlist, window_start, window_end), ISO strings
+
+
+def _recorded_windows(session: Session, since: dt.datetime) -> list[Window]:
+    out: list[Window] = []
     for params in session.scalars(
         select(IngestRun.params).where(
             # An "error" run (one unparseable file) still stored its other files' windows.
@@ -459,8 +466,18 @@ def _recorded_windows(session: Session, since: dt.datetime) -> list[tuple[str, s
     ):
         for f in (params or {}).get("files", []):
             if "window_end" in f:
-                out.append((f["window_start"], f["window_end"]))
+                out.append((f.get("watchlist", ""), f["window_start"], f["window_end"]))
     return out
+
+
+def _alert_exists(session: Session, rule: str, key: dict[str, str], watchlist: str) -> bool:
+    """An alert for ``key`` on this list, or one raised before alerts named their list."""
+    for linked in session.scalars(
+        select(Alert.linked_records).where(Alert.rule == rule, Alert.linked_records.contains(key))
+    ):
+        if (linked or {}).get("watchlist") in (None, watchlist):
+            return True
+    return False
 
 
 def find_gaps(
@@ -479,19 +496,20 @@ def find_gaps(
     return gaps
 
 
-def _alert_gaps(current: list[tuple[str, str]]) -> int:
-    """Raise one ``feed_gap`` alert per missing span. Returns how many spans are missing."""
+def _alert_gaps(current: list[Window]) -> int:
+    """Raise one ``feed_gap`` alert per missing span of each list. Returns how many spans are
+    missing across lists."""
     since = dt.datetime.now(dt.UTC) - dt.timedelta(days=GAP_LOOKBACK_DAYS)
     with session_factory()() as session, session.begin():
-        raw = _recorded_windows(session, since) + current
-        windows = [(dt.datetime.fromisoformat(s), dt.datetime.fromisoformat(e)) for s, e in raw]
-        gaps = find_gaps(windows)
-        for start, end in gaps:
-            key = {"job": JOB, "gap_start": start.isoformat(), "gap_end": end.isoformat()}
-            exists = session.scalar(
-                select(Alert.id).where(Alert.rule == "feed_gap", Alert.linked_records.contains(key))
+        by_list: dict[str, list[tuple[dt.datetime, dt.datetime]]] = {}
+        for wl, s, e in _recorded_windows(session, since) + current:
+            by_list.setdefault(wl, []).append(
+                (dt.datetime.fromisoformat(s), dt.datetime.fromisoformat(e))
             )
-            if exists:
+        gaps = [(wl, gap) for wl, windows in by_list.items() for gap in find_gaps(windows)]
+        for watchlist, (start, end) in gaps:
+            key = {"job": JOB, "gap_start": start.isoformat(), "gap_end": end.isoformat()}
+            if _alert_exists(session, "feed_gap", key, watchlist):
                 continue
             hst = ZoneInfo("Pacific/Honolulu")
             span = f"{start.astimezone(hst):%Y-%m-%d %H:%M} to {end.astimezone(hst):%H:%M} HST"
@@ -500,11 +518,11 @@ def _alert_gaps(current: list[tuple[str, str]]) -> int:
                     rule="feed_gap",
                     severity=1,
                     summary=(
-                        f"Dataminr digest missing for {span} ({start:%H:%M}-{end:%H:%M} UTC). "
-                        "Check that the email arrived in Gmail and that the connector saved it "
-                        "to data/raw/dataminr/inbox/."
+                        f"Dataminr {watchlist or 'digest'} digest missing for {span} "
+                        f"({start:%H:%M}-{end:%H:%M} UTC). Check that the email arrived in "
+                        "Gmail and that the connector saved it to data/raw/dataminr/inbox/."
                     ),
-                    linked_records=key,
+                    linked_records=key | {"watchlist": watchlist},
                 )
             )
             log.warning("dataminr digest gap: %s", span)
@@ -512,33 +530,33 @@ def _alert_gaps(current: list[tuple[str, str]]) -> int:
 
 
 def _check_stalled(now: dt.datetime | None = None) -> bool:
-    """One ``feed_stalled`` alert when no digest window has ended in ``STALL_HOURS``."""
+    """One ``feed_stalled`` alert per list when none of its digest windows has ended in
+    ``STALL_HOURS``. A list unseen for ``GAP_LOOKBACK_DAYS`` is no longer checked."""
     now = now or dt.datetime.now(dt.UTC)
+    raised = False
     with session_factory()() as session, session.begin():
-        ends = [
-            dt.datetime.fromisoformat(e)
-            for _, e in _recorded_windows(session, now - dt.timedelta(days=GAP_LOOKBACK_DAYS))
-        ]
-        if not ends:
-            return False
-        newest = max(ends)
-        if now - newest < dt.timedelta(hours=STALL_HOURS):
-            return False
-        key = {"job": JOB, "newest_window_end": newest.isoformat()}
-        if session.scalar(
-            select(Alert.id).where(Alert.rule == "feed_stalled", Alert.linked_records.contains(key))
-        ):
-            return False
-        session.add(
-            Alert(
-                rule="feed_stalled",
-                severity=1,
-                summary=(
-                    f"No new Dataminr digest for {STALL_HOURS}+ hours (newest window ended "
-                    f"{newest:%Y-%m-%d %H:%M} UTC). Check the Gmail connector."
-                ),
-                linked_records=key,
+        newest_by_list: dict[str, dt.datetime] = {}
+        for wl, _, e in _recorded_windows(session, now - dt.timedelta(days=GAP_LOOKBACK_DAYS)):
+            end = dt.datetime.fromisoformat(e)
+            newest_by_list[wl] = max(end, newest_by_list.get(wl, end))
+        for watchlist, newest in sorted(newest_by_list.items()):
+            if now - newest < dt.timedelta(hours=STALL_HOURS):
+                continue
+            key = {"job": JOB, "newest_window_end": newest.isoformat()}
+            if _alert_exists(session, "feed_stalled", key, watchlist):
+                continue
+            session.add(
+                Alert(
+                    rule="feed_stalled",
+                    severity=1,
+                    summary=(
+                        f"No new Dataminr {watchlist or 'digest'} digest for {STALL_HOURS}+ "
+                        f"hours (newest window ended {newest:%Y-%m-%d %H:%M} UTC). Check the "
+                        "Gmail connector."
+                    ),
+                    linked_records=key | {"watchlist": watchlist},
+                )
             )
-        )
-    log.warning("dataminr digests stalled since %s", newest.isoformat())
-    return True
+            log.warning("dataminr %s digests stalled since %s", watchlist, newest.isoformat())
+            raised = True
+    return raised

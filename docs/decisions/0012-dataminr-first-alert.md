@@ -48,6 +48,13 @@ First Alert digests moved from 2-hour windows to **twice daily**, covering 00:00
 ## Schedule change (2026-11-22)
 The owner now receives First Alert digests by email at 06:00 and 18:00 HST, and the connector saves both once a day at 09:00 HST. The worker's `dataminr` job moved from every 30 minutes to once a day at 10:00 HST (`Pacific/Honolulu`), and the 20:10 UTC pipeline pass picks the digests up. The stall threshold went from 15 to 22 hours. At the 10:00 check, the newest window on time ended about 4 hours earlier. One missing or late digest leaves it about 16 hours behind, which gap detection flags once the next digest lands. A whole missed day leaves it about 28 hours behind, which the stall alert flags.
 
+## Second list: electricity theft (2026-11-28)
+The owner moved digests back to 6-hour windows on 2026-11-27 to stay under First Alert's 100-alert digest cap, and is adding a second First Alert list for IR 9 (electricity theft), built from the owner framework's energy terms (ADR 0010 amendment 5). Its digests arrive by the same Gmail connector and inbox.
+
+- The importer already reads each digest's list name; the same alert in both lists is stored once (keyed by alert ID).
+- Gap and stall checks now run **per list**, so one list's digests never hide another's missing ones. Alerts name the list. Alerts raised before this change, which name no list, are not raised again.
+- The connector must pick up the new list's digest emails as well as the "Southern Border" ones.
+
 ## Consequences
 - The project gains near-real-time social-media and public-Telegram coverage, the gap ADR 0010 left open, without an API key or an outbound connection.
 - Coverage depends on the owner's connector running; the gap alert makes a missed digest visible.
