@@ -171,7 +171,11 @@ Decisions made while building, each checked against a backtest:
   rung 5 (an FPV carrying explosives) is a feature of its own.
 - **Phrases come from the sources' own words and stay within one corpus.** Event descriptions
   are written by extraction, so their wording ("does not name", "the text does") is the model's;
-  layer 2 reads the outlet's text (translated) for news and ACLED's note for ACLED. ACLED notes
+  layer 2 reads the outlet's own words for news (title, teaser and stored article text, in the
+  outlet's language) and ACLED's note for ACLED. Corrected 2026-11-28: the first build read
+  `documents.translated_text`, which is Haiku's English summary, not a translation, so news
+  phrases would have been model wording. No candidate was affected, because the news baseline
+  was still building. ACLED notes
   and news articles are written differently, so each corpus is compared only with its own
   history, and a corpus needs 100 older records before its phrases are compared. On 2026-11-28
   the news corpus has 3–4 (UxS, energy), so news phrases start in about a month.

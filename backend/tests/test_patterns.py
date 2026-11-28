@@ -214,12 +214,21 @@ def test_run_stores_candidates_keeps_the_owners_status_and_retires_stale_ones(
                   uxs_activity="employment", uxs_platform="fpv", admin1_code="MX-MIC",
                   admin2_code="16002")  # fmt: skip
     doc = Document(source_id=press.id, source_key="d1", retrieved_at=NOW,
-                   canonical_url="https://press.example/fpv", translated_text="FPV drone used.",
+                   canonical_url="https://press.example/fpv", title="Aseguran dron FPV",
+                   original_text="Elementos aseguraron un dron FPV sintético.",
+                   translated_text="Haiku summary: an FPV drone was seized.",
                    pipeline_status="extracted")  # fmt: skip
     seeded.add(doc)
     seeded.flush()
     seeded.execute(event_documents.insert().values(event_id=news, document_id=doc.id))
     seeded.commit()
+
+    # Layer 2 reads the outlet's own words, never the model's summary or description.
+    news_rec = next(r for r in patterns.load_records(seeded, "uxs", AS_OF) if r.id == news)
+    assert news_rec.corpus == "news"
+    assert "Aseguran dron FPV" in news_rec.text
+    assert "aseguraron un dron FPV" in news_rec.text
+    assert "Haiku summary" not in news_rec.text
 
     assert patterns.run(AS_OF) == {"active": 1, "new": 1, "retired": 0}
     cand = seeded.scalars(select(PatternCandidate)).one()

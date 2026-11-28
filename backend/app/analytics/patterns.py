@@ -217,9 +217,10 @@ def state_names(session: Session) -> dict[str, str]:
 
 def load_records(session: Session, topic: str, as_of: dt.date) -> list[Record]:
     """The topic's events in the area of interest up to ``as_of``, with their organizations,
-    documents and the sources' own text (the outlet's article for news, translated; ACLED's
-    note for ACLED). Event descriptions written by extraction are left out of the text: their
-    wording is the model's, not the source's."""
+    documents and the sources' own text: for news, each document's title, teaser and stored
+    article text as the outlet wrote them, in its own language; for ACLED, ACLED's note. Model
+    wording is left out: event descriptions are written by extraction, and
+    ``documents.translated_text`` holds Haiku's English summary, not a translation."""
     events = list(
         session.scalars(
             select(Event).where(
@@ -262,7 +263,9 @@ def load_records(session: Session, topic: str, as_of: dt.date) -> list[Record]:
             Document.id,
             Document.source_id,
             func.coalesce(Document.canonical_url, Document.source_url),
-            Document.translated_text,
+            func.concat_ws(
+                "\n", Document.title, Document.summary, Document.original_text
+            ),  # the outlet's own words; NULL parts are skipped
             Source.name,
         )
         .join(Document, Document.id == event_documents.c.document_id)
