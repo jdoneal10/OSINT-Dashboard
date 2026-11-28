@@ -27,6 +27,7 @@ from app.db.models import Alert
 from app.db.session import session_factory
 from app.ingest import feeds as feed_registry
 from app.ingest.articles import (
+    UpsertResult,
     fetch_article,
     html_to_text,
     known_keys,
@@ -353,6 +354,51 @@ def _alert_if_stalled(feed: Feed) -> None:
 # --------------------------------------------------------------------------- ingest
 
 
+def store_entry(
+    feed: Feed,
+    sid: int,
+    entry: Entry,
+    client: PoliteClient,
+    run: RunContext,
+    *,
+    page_dates: bool,
+) -> tuple[UpsertResult, bool]:
+    """Store one discovered article under ``feed``'s source, fetching the page when the feed
+    keeps full text and the entry has too little. ``page_dates`` prefers the page's own
+    publication time over the discovery time (GDELT's seen date). Returns the upsert result
+    and whether a page was fetched."""
+    text, raw_path = None, None
+    title, published = entry.title, entry.published
+    fetched = False
+    if feed.text == "full":
+        if entry.content_html:
+            text = html_to_text(entry.content_html) or None
+        if not text or len(text) < MIN_FEED_TEXT_CHARS:
+            article = fetch_article(client, entry.url)
+            if article is not None and article.text:
+                fetched = True
+                raw_path = store_raw_html(feed.slug, run.id, entry.url, article.html)
+                text = article.text
+                title = title or article.title
+                published = published or article.published
+                if page_dates and published:
+                    page = article.html.decode("utf-8", errors="replace")
+                    published = page_time(page, published)
+    with session_factory()() as session, session.begin():
+        result = upsert_document(
+            session,
+            source_id=sid,
+            feed=feed,
+            url=entry.url,
+            title=title,
+            summary=entry.summary,
+            text=text,
+            published=published,
+            raw_path=raw_path,
+        )
+    return result, fetched
+
+
 def ingest_feed(
     feed: Feed, client: PoliteClient, gdelt_client: PoliteClient | None = None
 ) -> RunContext:
@@ -368,34 +414,10 @@ def ingest_feed(
             if source_key(entry.url) in have:
                 skipped += 1
                 continue
-            text, raw_path = None, None
-            title, published = entry.title, entry.published
-            if feed.text == "full":
-                if entry.content_html:
-                    text = html_to_text(entry.content_html) or None
-                if not text or len(text) < MIN_FEED_TEXT_CHARS:
-                    article = fetch_article(client, entry.url)
-                    if article is not None and article.text:
-                        fetched += 1
-                        raw_path = store_raw_html(feed.slug, run.id, entry.url, article.html)
-                        text = article.text
-                        title = title or article.title
-                        published = published or article.published
-                        if feed.discovery == "gdelt" and published:
-                            page = article.html.decode("utf-8", errors="replace")
-                            published = page_time(page, published)
-            with session_factory()() as session, session.begin():
-                result = upsert_document(
-                    session,
-                    source_id=sid,
-                    feed=feed,
-                    url=entry.url,
-                    title=title,
-                    summary=entry.summary,
-                    text=text,
-                    published=published,
-                    raw_path=raw_path,
-                )
+            result, page = store_entry(
+                feed, sid, entry, client, run, page_dates=feed.discovery == "gdelt"
+            )
+            fetched += page
             if result.inserted:
                 run.inserted += 1
             else:

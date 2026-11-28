@@ -1,0 +1,60 @@
+# Topic-search queries (ADR 0010 §4 and amendment 5). The terms come from the owner framework's
+# search taxonomy (docs/framework/uxs-and-electricity-theft.md §3), which is owner judgment, not
+# sourced fact. A term marked "proposed" is not in the framework yet: it is press usage found
+# while researching IR 9 and is kept only if the owner confirms it.
+#
+# Hits on a site with an active feed in feeds.yaml are fetched and stored under that feed's
+# source. Hits on any other site are kept as leads (URL, title, snippet) for the owner's review
+# and never fetched: only registered hosts may be contacted (ADR 0008 §2).
+#
+#   python -m app.ingest search --provider gdelt        # or marginalia
+#   python -m app.ingest.search leads                   # sites waiting for review
+
+version: 1
+checked: 2026-11-28
+topics:
+  - slug: energy
+    ir: 9
+    basis: owner framework §3 "Energy theft", "Utility context" and "Activities powered by theft"
+    terms:
+      # framework §3
+      - robo de energía
+      - robo de luz
+      - electricidad clandestina
+      - conexión clandestina
+      - alteración de medidor
+      - medidor manipulado
+      - cableado clandestino
+      - fraude energético
+      - consumo irregular
+      - minería de criptomonedas
+      - granja de minería
+    proposed_terms:
+      # press usage, 2026-11-28 research (Tlaola and Nuevo Necaxa, Puebla; Culiacán, Sinaloa)
+      - granja de criptomonedas
+      - huachicol eléctrico
+    # GDELT DOC 2.0: every term above as a quoted phrase, ORed, limited to Mexican outlets.
+    gdelt_scope: sourcecountry:mexico
+    # Marginalia takes no operators, so each query is a plain string. Its index leans to English
+    # blogs and specialist sites: the Spanish queries tried on 2026-11-28 returned nothing
+    # relevant ("robo de energía CFE" 5 off-topic hits, three others none), so only English
+    # queries are kept. The crypto query found the Tlaola, Puebla coverage.
+    marginalia:
+      - crypto mining stolen electricity Mexico
+      - illegal crypto mining farm Mexico power theft
+      - Mexico cartel electricity theft CFE
+
+  - slug: uxs
+    ir: 8
+    basis: owner framework §3 "UxS" and "Procurement and training", in English
+    # No GDELT terms: Spanish UxS news already comes through the Michoacán, Sinaloa and drone
+    # press feeds, and GDELT already throttles this client. Marginalia reaches English analysis
+    # and trade press, where procurement, training and supplier reporting (IR 8 PIRs 3-5, the
+    # thinnest) most often appears.
+    terms: []
+    marginalia:
+      - cartel drone procurement Mexico
+      - cartel drone parts supplier
+      - cartel drone training Mexico
+      - cartel FPV drone Mexico
+      - fiber optic FPV drone cartel

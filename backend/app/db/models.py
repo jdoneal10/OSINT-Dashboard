@@ -802,6 +802,41 @@ class Alert(TimestampMixin, Base):
     linked_records: Mapped[dict[str, Any]] = mapped_column(default=dict)
 
 
+# Topic search (ADR 0010 amendment 5): a hit on a site with no registered feed. Only its
+# search metadata is kept; the page is never fetched (outbound allowlist, ADR 0008 §2).
+SEARCH_PROVIDERS = ("gdelt", "marginalia")
+SEARCH_LEAD_STATUSES = ("new", "fetched", "dismissed")
+
+
+class SearchLead(TimestampMixin, Base):
+    """A topic-search hit awaiting the owner's review of its site.
+
+    ``new``: the site has no active feed, so nothing was fetched. ``fetched``: the site has
+    since been registered and the article was stored (``document_id``). ``dismissed``: the
+    owner declined the site (``python -m app.ingest.search dismiss``)."""
+
+    __tablename__ = "search_leads"
+    __table_args__ = (
+        _check_in("provider", SEARCH_PROVIDERS, "provider"),
+        _check_in("status", SEARCH_LEAD_STATUSES, "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url_key: Mapped[str] = mapped_column(String(512), unique=True)  # canonical URL (or hash)
+    url: Mapped[str] = mapped_column(Text)
+    domain: Mapped[str] = mapped_column(String(255), index=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    topic: Mapped[str] = mapped_column(String(32))
+    query: Mapped[str] = mapped_column(Text)
+    title: Mapped[str | None] = mapped_column(Text)
+    snippet: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[dt.datetime | None]
+    first_seen_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+    last_seen_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+    status: Mapped[str] = mapped_column(String(16), default="new", index=True)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+
+
 class Annotation(TimestampMixin, Base):
     """Analyst notes. Never sent to any external API (CLAUDE.md LLM pipeline rules)."""
 

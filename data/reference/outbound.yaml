@@ -17,8 +17,11 @@ destinations:
     purpose: CBP Public Data Portal files
     basis: data-sources.md "CBP Public Data Portal"; ADR 0003
   - domain: api.gdeltproject.org
-    purpose: GDELT 2.0 DOC API, filtered to registered feed domains
-    basis: data-sources.md "GDELT 2.0 DOC API"; ADR 0004
+    purpose: GDELT 2.0 DOC API; per-feed discovery and topic search (only registered feed sites are fetched)
+    basis: data-sources.md "GDELT 2.0 DOC API"; ADR 0004; ADR 0010 amendment 5
+  - domain: api2.marginalia-search.com
+    purpose: Marginalia Search API, topic search (only registered feed sites are fetched)
+    basis: data-sources.md "Marginalia Search API"; ADR 0010 amendment 5
   - domain: federalregister.gov
     purpose: Federal Register API (FTO and SDGT notices)
     basis: data-sources.md "State Dept FTO list; Federal Register"

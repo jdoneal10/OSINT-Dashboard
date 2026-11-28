@@ -17,8 +17,9 @@ def test_scheduler_registers_source_jobs() -> None:
     jobs = {j.id: j for j in scheduler.get_jobs()}
     assert set(jobs) == {
         "heartbeat", "acled-events", "acled-deleted", "cbp", "news-feeds", "news-gdelt",
-        "dataminr", "pipeline", "designations", "sesnsp-reminder",
+        "dataminr", "pipeline", "designations", "sesnsp-reminder", "search-marginalia",
     }  # fmt: skip
+    assert "hour='14'" in str(jobs["search-marginalia"].trigger)
     assert "hour='11'" in str(jobs["acled-events"].trigger)
     assert "day_of_week='sun'" in str(jobs["acled-deleted"].trigger)
     assert "minute='10,40'" in str(jobs["pipeline"].trigger)
@@ -49,6 +50,8 @@ def test_failing_job_is_logged_not_raised(caplog: pytest.LogCaptureFixture) -> N
 def test_news_jobs_split_feeds_by_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     monkeypatch.setattr(worker.news, "run_news", lambda slugs: calls.append(slugs) or 0)
+    searches: list[str] = []
+    monkeypatch.setattr(worker.search, "run_search", lambda p: searches.append(p) or 0)
     sleeps: list[float] = []
     worker.news_feeds()
     worker.news_gdelt(sleep=sleeps.append)
@@ -56,7 +59,9 @@ def test_news_jobs_split_feeds_by_discovery(monkeypatch: pytest.MonkeyPatch) -> 
     gdelt = [slug for call in gdelt_calls for slug in call]
     assert all(len(call) == 1 for call in gdelt_calls)  # one GDELT feed per call
     assert set(gdelt) == {f.slug for f in worker.feeds.active("gdelt")}
-    assert sleeps == [worker.gdelt_spacing(len(gdelt))] * (len(gdelt) - 1)
+    # The topic search takes the cycle's last slot, spaced like a feed (ADR 0010 amdt 5).
+    assert searches == ["gdelt"]
+    assert sleeps == [worker.gdelt_spacing(len(gdelt) + 1)] * len(gdelt)
     assert rss
     assert not set(rss) & set(gdelt)
 

@@ -107,5 +107,6 @@ def test_one_failing_gdelt_feed_does_not_stop_the_others(
         return 0
 
     monkeypatch.setattr(worker.news, "run_news", run_news)
+    monkeypatch.setattr(worker.search, "run_search", lambda _p: ran.append("search") or 0)
     assert worker.news_gdelt(sleep=lambda _s: None) == 1
-    assert ran == slugs
+    assert ran == [*slugs, "search"]

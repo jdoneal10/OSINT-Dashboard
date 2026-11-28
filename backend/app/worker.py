@@ -7,7 +7,10 @@
 - cbp: daily 12:00; two page checks, ingests only when a new CBP file appears
 - news-feeds: hourly at :05; RSS and listing-page feeds in data/reference/feeds.yaml
 - news-gdelt: every 6 hours at :20; GDELT DOC queries for outlets without RSS, one feed
-  at a time, up to 30 minutes apart and spaced so the cycle ends within the 6 hours
+  at a time, up to 30 minutes apart and spaced so the cycle ends within the 6 hours; the
+  GDELT topic search (ADR 0010 amendment 5) takes the cycle's last slot, so GDELT never sees
+  two of our requests at once
+- search-marginalia: daily 14:30; Marginalia topic search (ADR 0010 amendment 5)
 - pipeline: every 30 minutes at :10/:40; dedupe, local filter, Haiku extract, cluster,
   Admiralty, Sonnet analyze. The Claude gateway checks the monthly budget before every call
   and pauses the API stages at the threshold; the local stages keep running.
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import functools
 import logging
 import signal
 import time
@@ -40,7 +44,7 @@ from app.core.logging import configure_logging
 from app.db.models import Alert, CrimeIncidence, IngestRun
 from app.db.session import session_factory
 from app.enrich import pipeline
-from app.ingest import acled, cbp, dataminr, designations, feeds, news, runs
+from app.ingest import acled, cbp, dataminr, designations, feeds, news, runs, search
 
 log = logging.getLogger("app.worker")
 
@@ -97,15 +101,19 @@ def news_gdelt(sleep: Callable[[float], None] = time.sleep) -> int:
     still runs."""
     rc = 0
     slugs = [f.slug for f in feeds.active("gdelt")]
-    spacing = gdelt_spacing(len(slugs))
-    for i, slug in enumerate(slugs):
+    steps: list[tuple[str, Callable[[], int]]] = [
+        (slug, functools.partial(news.run_news, [slug])) for slug in slugs
+    ]
+    steps.append(("topic search", functools.partial(search.run_search, "gdelt")))
+    spacing = gdelt_spacing(len(steps))
+    for i, (name, step) in enumerate(steps):
         if i:
             sleep(spacing)
         try:
-            rc |= news.run_news([slug])
+            rc |= step()
         except Exception:
             rc |= 1
-            log.exception("GDELT feed %s failed; continuing with the next feed", slug)
+            log.exception("GDELT %s failed; continuing with the next step", name)
     return rc
 
 
@@ -155,6 +163,11 @@ SCHEDULED_JOBS: list[tuple[str, Callable[[], object], CronTrigger]] = [
     ("cbp", cbp.run_remote, CronTrigger(hour=12, minute=0, timezone="UTC")),
     ("news-feeds", news_feeds, CronTrigger(minute=5, timezone="UTC")),
     ("news-gdelt", news_gdelt, CronTrigger(hour="*/6", minute=20, timezone="UTC")),
+    (
+        "search-marginalia",
+        functools.partial(search.run_search, "marginalia"),
+        CronTrigger(hour=14, minute=30, timezone="UTC"),
+    ),
     # Dataminr digests land in data/raw/dataminr/inbox/ from the owner's Gmail connector at
     # 09:00 HST (ADR 0012); one daily check an hour later feeds the 20:10 UTC pipeline pass.
     ("dataminr", dataminr.run_inbox, CronTrigger(hour=10, minute=0, timezone="Pacific/Honolulu")),

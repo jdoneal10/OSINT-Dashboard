@@ -1,0 +1,10 @@
+version: 1
+checked: 2026-11-28
+topics:
+  - slug: energy
+    ir: 9
+    basis: synthetic test topic
+    terms: [robo de energía, conexión clandestina]
+    proposed_terms: [granja de criptomonedas]
+    gdelt_scope: sourcecountry:mexico
+    marginalia: [robo de energía CFE]

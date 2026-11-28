@@ -72,6 +72,8 @@ docs/            architecture.md, data-sources.md, decisions/ (ADRs)
 - `make ingest SOURCE=sesnsp FILE=path` — SESNSP municipal crime file (manual download; automated access is blocked)
 - `make ingest SOURCE=pixtoday FILE=path` — PiX events export (owner download; robots.txt blocks fetching); one document per X post, rule-4 rows dropped (ADR 0010 amendment 4)
 - `make ingest SOURCE=acled-weekly FILE=path` — ACLED weekly aggregate workbook (owner download); joined with ACLED events into one weekly series (ADR 0011)
+- `make ingest SOURCE=search PROVIDER=gdelt|marginalia [TOPIC=energy]` — topic search from `data/reference/search_queries.yaml` (framework taxonomy); hits on registered feed sites are fetched, others kept as leads and never fetched (ADR 0010 amendment 5). The worker runs GDELT in the `news-gdelt` cycle and Marginalia daily at 14:30 UTC
+- `cd backend && uv run python -m app.ingest.search leads [--all]` / `dismiss DOMAIN` — review the sites topic search found before registering any as a feed
 - `make ingest SOURCE=dataminr [FILE=path]` — Dataminr First Alert digests from `data/raw/dataminr/inbox/` (owner's Gmail connector drops them there; the worker also runs this daily at 10:00 HST; ADR 0012)
 - `make reference-inegi` — one-time INEGI municipalities + local gazetteer (resumable, ~45 min)
 - `cd backend && uv run python -m app.core.secrets set ACLED_USERNAME` — store a secret in Keychain (owner runs this; never pass secrets on the command line)
