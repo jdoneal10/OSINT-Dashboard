@@ -143,3 +143,31 @@ These terms drive GDELT and search-API queries and the local filter.
   - corrupción, soborno, empleado de CFE, contratista, funcionario
   - complicidad, intermediario, facilitador
   - empresa fantasma, prestanombre, empresa de fachada
+
+## 4. Indicator candidates (IR 7; ADR 0015)
+Owner judgment: this section records the indicators the owner has promoted from the emerging-pattern Candidates page. A candidate is what the detectors and the weekly analytic notes surface; it becomes an indicator only when the owner writes it here. An entry is the owner's judgment about what to watch for. It is not a finding, and the records it cites are the reports that prompted it, shown as reported.
+
+**How an entry is used.** Promoting a candidate can change any of:
+- extraction: a new category value or indicator, under a new prompt version (ADR 0014's three-run comparison first);
+- search: new terms in `data/reference/search_queries.yaml` (ADR 0010 amendment 5);
+- alerts: a Phase 5 alert rule.
+
+The entry says which apply. Until those changes are made and tested, the entry has no effect on stored records.
+
+**Entry format.**
+
+| Field | What it holds |
+|---|---|
+| ID | `IC-NNN`, never reused |
+| Promoted | Date the owner promoted it |
+| IR and section | e.g. IR 8, §1 Procurement and training |
+| Indicator | The owner's wording: what, observed where, suggests what |
+| Prompted by | Record IDs (events, documents) and the candidate's ID on the Candidates page |
+| Changes | Extraction, search and alert changes it calls for, with their status |
+| Status | `active`, `watch` (kept, no changes yet) or `retired` (with the date and reason) |
+| Review | Date to reconsider it |
+
+**Log.** No entries yet.
+
+| ID | Promoted | IR and section | Indicator | Prompted by | Changes | Status | Review |
+|---|---|---|---|---|---|---|---|

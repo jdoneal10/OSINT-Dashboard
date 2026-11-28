@@ -21,7 +21,7 @@ A personal, unclassified OSINT workspace that collects, geolocates, and analyzes
 4. **Foreign precursor movement.** Which precursor and essential chemicals are entering Mexico, through which ports, from which origin countries, and how are those patterns changing?
 5. **Smuggling route shifts.** How are drugs, people, and precursors moving along land, maritime, and air corridors, and when does flow measurably shift away from established routes?
 6. **U.S. legal and policy actions.** What FTO designations, OFAC sanctions, and DOJ indictments target these groups, and when?
-7. **Indications and warning.** What new indicators should trigger an alert?
+7. **Indications and warning.** What new indicators should trigger an alert? (Emerging-pattern candidates reviewed by the owner before any becomes an indicator: ADR 0015, accepted 2026-11-28; layers 1–2 for IRs 8 and 9 first.)
 8. **Unmanned systems (top priority).** Which cartels use drones, UGVs and USVs, for what missions, acquired and adapted how, and is their use escalating (from camera drones to FPV and weaponized systems, coordinated operations)? Seven PIRs are listed in `docs/framework/uxs-and-electricity-theft.md` §1 (ADR 0009).
 9. **Electricity theft (top priority).** Which criminal organizations and facilitators steal electricity, by what methods, to power what (crypto mining, cultivation, labs, storage), where and at what scale? Seven PIRs are listed in framework §2 (ADR 0009). Covers criminal interaction with the grid (sabotage, attacks on utility workers, extortion or control of service, infrastructure theft, utility withdrawal) and reported indicators, with municipal assessments labeled as analysis (ADR 0014).
 
