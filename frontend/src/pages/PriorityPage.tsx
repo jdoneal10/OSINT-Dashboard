@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, NavLink, useParams } from 'react-router'
+import { Link, NavLink, useParams, useSearchParams } from 'react-router'
 import {
   useAoi,
   useEventList,
   useEventPoints,
-  usePriorityEnergy,
+  usePriorityElectricity,
   usePriorityUxs,
 } from '../api/hooks'
 import type { EventDetail, LadderRow, TopicSummary } from '../api/types'
@@ -14,7 +14,14 @@ import EventDetailCard from '../components/map/EventDetailCard'
 import OperationalMap from '../components/map/OperationalMap'
 import Panel from '../components/news/Panel'
 import { plural } from '../lib/format'
-import { categoryLabel, PERIODS, periodStart, type Topic } from '../lib/priority'
+import {
+  categoryLabel,
+  PERIODS,
+  periodStart,
+  type ElectricityLayer,
+  type EventTopic,
+  type Topic,
+} from '../lib/priority'
 
 const INPUT =
   'border-ink-700 bg-ink-800 text-ink-100 rounded border px-2 py-1 text-xs focus:border-sky-500 focus:outline-none'
@@ -31,9 +38,27 @@ const TOPICS: Record<Topic, { path: string; title: string; blurb: string; series
     path: 'electricity',
     title: 'Electricity theft',
     blurb:
-      'Reported cases of electricity stolen by or for criminal activity: raids, investigations, prosecutions and official statements (IR 9). Sites are never inferred.',
-    series: 'method',
+      'Criminal interaction with the electrical grid, with theft as one kind (IR 9; ADR 0014). Reported records, indicators and assessments are kept apart and never added together. Sites are never inferred.',
+    series: 'kind',
   },
+}
+
+const LAYERS: { key: ElectricityLayer; label: string }[] = [
+  { key: 'reported', label: 'Reported' },
+  { key: 'indicators', label: 'Indicators' },
+  { key: 'assessments', label: 'Assessments' },
+]
+
+/** What one view of the page shows: a summary, the events behind it, and its panels. */
+interface View {
+  eventTopic: EventTopic
+  summary?: TopicSummary
+  error?: string
+  series: string
+  /** First tile's label and the empty-state noun. */
+  noun: string
+  side: { title: string; aside: string; key: string } | 'ladder'
+  panels: [string, string][]
 }
 
 const VISIBILITY = { aoi: true, poe: false, events: true, crime: false, acledStates: false }
@@ -42,14 +67,62 @@ export default function PriorityPage() {
   const { topic: slug } = useParams()
   const topic: Topic = slug === 'electricity' ? 'energy_theft' : 'uxs'
   const meta = TOPICS[topic]
+  const [search, setSearch] = useSearchParams()
+  const layerParam = search.get('layer')
+  const layer: ElectricityLayer = LAYERS.some((l) => l.key === layerParam)
+    ? (layerParam as ElectricityLayer)
+    : 'reported'
   const [periodKey, setPeriodKey] = useState('1y')
   const period = PERIODS.find((p) => p.key === periodKey) ?? PERIODS[1]
   const params = useMemo(() => ({ start: periodStart(period) }), [period])
 
   const uxs = usePriorityUxs(params)
-  const energy = usePriorityEnergy(params)
-  const summary: TopicSummary | undefined = topic === 'uxs' ? uxs.data : energy.data
-  const error = (topic === 'uxs' ? uxs.error : energy.error)?.message
+  const electricity = usePriorityElectricity(params)
+
+  let view: View | null
+  if (topic === 'uxs') {
+    view = {
+      eventTopic: 'uxs',
+      summary: uxs.data,
+      error: uxs.error?.message,
+      series: 'activity',
+      noun: 'unmanned systems events',
+      side: 'ladder',
+      panels: [
+        ['Platform', 'platform'],
+        ['Mission', 'mission'],
+        ['Payload', 'payload'],
+        ['Capability (rungs 6-8)', 'capability'],
+      ],
+    }
+  } else if (layer === 'reported') {
+    view = {
+      eventTopic: 'grid',
+      summary: electricity.data?.reported,
+      error: electricity.error?.message,
+      series: 'kind',
+      noun: 'reported grid interactions',
+      side: { title: 'Kind of interaction', aside: 'As reported', key: 'kind' },
+      panels: [
+        ['Theft method', 'method'],
+        ['What the power fed', 'powered'],
+        ['Facilitator (role)', 'facilitator'],
+      ],
+    }
+  } else if (layer === 'indicators') {
+    view = {
+      eventTopic: 'energy_indicator',
+      summary: electricity.data?.indicators,
+      error: electricity.error?.message,
+      series: 'indicator',
+      noun: 'events with an indicator',
+      side: { title: 'Indicator', aside: 'Indicator, not a theft claim', key: 'indicator' },
+      panels: [],
+    }
+  } else {
+    view = null
+  }
+  const summary = view?.summary
 
   return (
     <div className="h-full overflow-y-auto px-6 py-4">
@@ -76,73 +149,54 @@ export default function PriorityPage() {
             <h1 className="text-ink-100 text-lg font-semibold">{meta.title}</h1>
             <p className="text-ink-500 max-w-3xl text-xs">{meta.blurb}</p>
           </div>
-          <select
-            aria-label="Period"
-            value={periodKey}
-            onChange={(e) => setPeriodKey(e.target.value)}
-            className={INPUT}
-          >
-            {PERIODS.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+          {view && (
+            <select
+              aria-label="Period"
+              value={periodKey}
+              onChange={(e) => setPeriodKey(e.target.value)}
+              className={INPUT}
+            >
+              {PERIODS.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          )}
         </header>
 
-        {error && <p className="text-xs text-rose-300">Data unavailable: {error}</p>}
-        {summary && <Tiles summary={summary} />}
-        {summary && summary.total === 0 && (
-          <p className="text-ink-500 border-ink-700 rounded border border-dashed px-4 py-3 text-xs">
-            No {meta.title.toLowerCase()} events in this period yet. They appear as documents are
-            extracted with prompt extract-v7 or later.
+        {topic === 'energy_theft' && (
+          <div role="tablist" aria-label="Layers" className="border-ink-700 flex gap-1 border-b">
+            {LAYERS.map((l) => (
+              <button
+                key={l.key}
+                type="button"
+                role="tab"
+                aria-selected={layer === l.key}
+                onClick={() => setSearch(l.key === 'reported' ? {} : { layer: l.key })}
+                className={`-mb-px border-b-2 px-3 py-1.5 text-xs font-medium ${
+                  layer === l.key
+                    ? 'border-sky-400 text-sky-300'
+                    : 'text-ink-500 hover:text-ink-300 border-transparent'
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {topic === 'energy_theft' && layer === 'indicators' && electricity.data && (
+          <p className="rounded border border-amber-500/30 bg-amber-500/5 px-4 py-2 text-xs text-amber-200">
+            {electricity.data.indicator_note}
           </p>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-5">
-          <Panel title="Map" className="lg:col-span-3" aside="Reported locations, source precision">
-            <TopicMap topic={topic} start={params.start} />
-          </Panel>
-          {topic === 'uxs' ? (
-            <Panel title="Escalation ladder" className="lg:col-span-2" aside="Owner framework">
-              <Ladder rows={uxs.data?.ladder ?? []} note={uxs.data?.ladder_note} />
-            </Panel>
-          ) : (
-            <Panel title="What the power fed" className="lg:col-span-2" aside="As reported">
-              <Bars counts={summary?.breakdown.powered} />
-            </Panel>
-          )}
-        </div>
-
-        <Panel title="Monthly trend" aside={summary?.caveat}>
-          <Trend summary={summary} series={meta.series} />
-        </Panel>
-
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {(topic === 'uxs'
-            ? [
-                ['Platform', 'platform'],
-                ['Mission', 'mission'],
-                ['Payload', 'payload'],
-                ['Capability (rungs 6-8)', 'capability'],
-              ]
-            : [
-                ['Method', 'method'],
-                ['Facilitator (role)', 'facilitator'],
-              ]
-          ).map(([title, key]) => (
-            <Panel key={key} title={title}>
-              <Bars counts={summary?.breakdown[key]} />
-            </Panel>
-          ))}
-          <Panel title="States">
-            <Bars counts={summary?.states} raw />
-          </Panel>
-        </div>
-
-        <Panel title="Recent events" aside="Newest first; open a source document for the text">
-          <RecentEvents topic={topic} start={params.start} />
-        </Panel>
+        {view ? (
+          <TopicView view={view} topic={topic} uxs={uxs.data} start={params.start} />
+        ) : (
+          <Assessments />
+        )}
 
         {summary && summary.acled_events > 0 && (
           <p className="text-ink-500 text-[11px] leading-relaxed">
@@ -164,11 +218,94 @@ export default function PriorityPage() {
   )
 }
 
-function Tiles({ summary }: { summary: TopicSummary }) {
+function TopicView({
+  view,
+  topic,
+  uxs,
+  start,
+}: {
+  view: View
+  topic: Topic
+  uxs?: { ladder: LadderRow[]; ladder_note: string }
+  start?: string
+}) {
+  const { summary, side } = view
+  return (
+    <>
+      {view.error && <p className="text-xs text-rose-300">Data unavailable: {view.error}</p>}
+      {summary && <Tiles summary={summary} label={view.noun} />}
+      {summary && summary.total === 0 && (
+        <p className="text-ink-500 border-ink-700 rounded border border-dashed px-4 py-3 text-xs">
+          No {view.noun} in this period.
+        </p>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Panel title="Map" className="lg:col-span-3" aside="Reported locations, source precision">
+          <TopicMap topic={view.eventTopic} start={start} />
+        </Panel>
+        {side === 'ladder' ? (
+          <Panel title="Escalation ladder" className="lg:col-span-2" aside="Owner framework">
+            <Ladder rows={uxs?.ladder ?? []} note={uxs?.ladder_note} />
+          </Panel>
+        ) : (
+          <Panel title={side.title} className="lg:col-span-2" aside={side.aside}>
+            <Bars counts={summary?.breakdown[side.key]} />
+          </Panel>
+        )}
+      </div>
+
+      <Panel title="Monthly trend" aside={summary?.caveat}>
+        <Trend summary={summary} series={view.series} />
+      </Panel>
+
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {view.panels.map(([title, key]) => (
+          <Panel
+            key={key}
+            title={title}
+            aside={topic === 'energy_theft' ? 'Theft cases' : undefined}
+          >
+            <Bars counts={summary?.breakdown[key]} />
+          </Panel>
+        ))}
+        <Panel title="States">
+          <Bars counts={summary?.states} raw />
+        </Panel>
+      </div>
+
+      <Panel title="Recent events" aside="Newest first; open a source document for the text">
+        <RecentEvents topic={view.eventTopic} start={start} />
+      </Panel>
+    </>
+  )
+}
+
+function Assessments() {
+  return (
+    <Panel title="Municipal assessments" aside="Analysis, not reporting">
+      <div className="text-ink-300 max-w-3xl space-y-2 text-xs leading-relaxed">
+        <p>
+          <span className="text-ink-100 font-medium">Not built yet</span> (ADR 0014 layer 3).
+        </p>
+        <p>
+          When built, an assessment is an analytic judgment, written in estimative language, about a
+          municipality with at least two reported grid interactions or indicators from at least two
+          independent sources within 12 months. It cites every record it rests on and is shown with
+          its confidence and the date it was made, never as a sourced finding. The unit is the
+          municipality: an assessment never names, locates or ranks a property, address or account.
+          The owner can dismiss one.
+        </p>
+      </div>
+    </Panel>
+  )
+}
+
+function Tiles({ summary, label }: { summary: TopicSummary; label: string }) {
   const months = summary.months
   const latest = months.at(-1)
   const tiles = [
-    ['Reported events', summary.total.toLocaleString()],
+    [label, summary.total.toLocaleString()],
     ['Independent sources', summary.sources.toLocaleString()],
     ['States', Object.keys(summary.states).length.toLocaleString()],
     ['Latest month', latest ? latest.month : '—'],
@@ -185,7 +322,7 @@ function Tiles({ summary }: { summary: TopicSummary }) {
   )
 }
 
-function TopicMap({ topic, start }: { topic: Topic; start?: string }) {
+function TopicMap({ topic, start }: { topic: EventTopic; start?: string }) {
   const aoi = useAoi(2)
   const [basemap, setBasemap] = useState<boolean | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
@@ -320,20 +457,24 @@ function details(e: EventDetail): string[] {
       ...(e.uxs_payloads ?? []).filter((p) => p !== 'none_reported').map(categoryLabel),
     ]
   }
-  if (e.energy_method) {
-    return [
-      categoryLabel(e.energy_method),
-      ...(e.energy_powered ?? []).map(categoryLabel),
-      ...(e.energy_facilitator && e.energy_facilitator !== 'none_reported'
-        ? [categoryLabel(e.energy_facilitator)]
-        : []),
-      ...(e.energy_scale ? [e.energy_scale] : []),
-    ]
-  }
-  return []
+  return [
+    ...(e.grid_interaction ? [categoryLabel(e.grid_interaction)] : []),
+    ...(e.energy_method
+      ? [
+          categoryLabel(e.energy_method),
+          ...(e.energy_powered ?? []).map(categoryLabel),
+          ...(e.energy_facilitator && e.energy_facilitator !== 'none_reported'
+            ? [categoryLabel(e.energy_facilitator)]
+            : []),
+          ...(e.energy_scale ? [e.energy_scale] : []),
+        ]
+      : []),
+    // ADR 0014: indicators suggest theft without claiming it, and say so.
+    ...(e.energy_indicators ?? []).map((i) => `Indicator: ${categoryLabel(i)}`),
+  ]
 }
 
-function RecentEvents({ topic, start }: { topic: Topic; start?: string }) {
+function RecentEvents({ topic, start }: { topic: EventTopic; start?: string }) {
   const { data, isPending } = useEventList({ topic: [topic], start, limit: 25 })
   if (isPending) return <p className="text-ink-500 text-xs">Loading…</p>
   const items = data?.items ?? []

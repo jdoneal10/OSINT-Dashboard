@@ -241,10 +241,10 @@ export const usePriorityUxs = (params: Record<string, unknown>) =>
     placeholderData: keepPreviousData,
   })
 
-export const usePriorityEnergy = (params: Record<string, unknown>) =>
+export const usePriorityElectricity = (params: Record<string, unknown>) =>
   useQuery({
-    queryKey: ['priority', 'energy', params],
-    queryFn: ({ signal }) => api.priorityEnergy(params, { signal }),
+    queryKey: ['priority', 'electricity', params],
+    queryFn: ({ signal }) => api.priorityElectricity(params, { signal }),
     placeholderData: keepPreviousData,
   })
 

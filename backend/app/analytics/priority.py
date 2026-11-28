@@ -1,5 +1,8 @@
 """Summaries for the priority topics (ADR 0009): unmanned systems and electricity theft.
 
+Electricity is summarized in layers that are never mixed (ADR 0014): reported grid
+interactions (theft is one kind) and indicators, which suggest theft without claiming it.
+
 The escalation ladder comes from the owner framework (docs/framework/
 uxs-and-electricity-theft.md §1), which is owner judgment, not sourced fact. Each event is
 counted once, at the highest rung its reported platform, payloads and capabilities show:
@@ -166,6 +169,59 @@ def energy_summary(
         out.breakdown["facilitator"][ev.energy_facilitator or "none_reported"] += 1
         for p in ev.energy_powered or []:
             out.breakdown["powered"][p] += 1
+        if ev.admin1_name:
+            out.states[ev.admin1_name] += 1
+    out.total = len(ids)
+    out.sources, out.acled_events = _sources(session, ids)
+    return out
+
+
+def grid_summary(
+    session: Session,
+    start: dt.date | None = None,
+    end: dt.date | None = None,
+    include_out_of_aoi: bool = False,
+) -> TopicSummary:
+    """ADR 0014 layer 1: reported criminal interaction with the grid, by kind. Theft cases
+    also carry their reported method, what the power fed, and the facilitator's role."""
+    stmt = _base(start, end, include_out_of_aoi).where(Event.grid_interaction.is_not(None))
+    out = TopicSummary()
+    ids: list[int] = []
+    for ev in session.scalars(stmt):
+        ids.append(ev.id)
+        kind = ev.grid_interaction or "unknown"
+        out.months[_month(ev.event_date)][kind] += 1
+        out.breakdown["kind"][kind] += 1
+        if ev.energy_method:
+            out.breakdown["method"][ev.energy_method] += 1
+            out.breakdown["facilitator"][ev.energy_facilitator or "none_reported"] += 1
+            for p in ev.energy_powered or []:
+                out.breakdown["powered"][p] += 1
+        if ev.admin1_name:
+            out.states[ev.admin1_name] += 1
+    out.total = len(ids)
+    out.sources, out.acled_events = _sources(session, ids)
+    return out
+
+
+def indicator_summary(
+    session: Session,
+    start: dt.date | None = None,
+    end: dt.date | None = None,
+    include_out_of_aoi: bool = False,
+) -> TopicSummary:
+    """ADR 0014 layer 2: events carrying a reported indicator. An event counts once in the
+    total and once under each indicator it carries."""
+    stmt = _base(start, end, include_out_of_aoi).where(
+        func.cardinality(Event.energy_indicators) > 0
+    )
+    out = TopicSummary()
+    ids: list[int] = []
+    for ev in session.scalars(stmt):
+        ids.append(ev.id)
+        for ind in ev.energy_indicators:
+            out.months[_month(ev.event_date)][ind] += 1
+            out.breakdown["indicator"][ind] += 1
         if ev.admin1_name:
             out.states[ev.admin1_name] += 1
     out.total = len(ids)

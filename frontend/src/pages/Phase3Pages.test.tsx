@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import type { EventDetail, PersonDetail, UxsSummary } from '../api/types'
+import type { ElectricitySummary, EventDetail, PersonDetail, UxsSummary } from '../api/types'
 import { routes } from '../router'
 import { mockApi } from '../test/fetchMock'
 
@@ -175,6 +175,24 @@ const person: PersonDetail = {
   ],
 }
 
+const layer = { total: 0, sources: 0, acled_events: 0, months: [], breakdown: {}, states: {}, caveat: 'Counts of reported events, not of underlying activity.' } // prettier-ignore
+const electricity: ElectricitySummary = {
+  reported: {
+    ...layer,
+    total: 2,
+    sources: 2,
+    acled_events: 2,
+    months: [{ month: '2026-11', counts: { deliberate_outage_or_sabotage: 1, theft: 1 } }],
+    breakdown: {
+      kind: { deliberate_outage_or_sabotage: 1, theft: 1 },
+      method: { illegal_line_connection: 1 },
+    },
+    states: { Michoacán: 2 },
+  },
+  indicators: { ...layer, total: 1, sources: 1, breakdown: { indicator: { fuel_theft: 1 } } },
+  indicator_note: 'Indicators are reported facts (indicator, not a theft claim).',
+}
+
 function renderAt(path: string, extra: Record<string, unknown> = {}) {
   const fetchMock = mockApi({
     '/health': { status: 'ok', version: '0', db: 'ok', postgis_version: '3.5', worker_last_heartbeat: null },
@@ -183,7 +201,7 @@ function renderAt(path: string, extra: Record<string, unknown> = {}) {
     '/events/geojson': { type: 'FeatureCollection', features: [], truncated: false },
     '/events': { items: [attack], next_cursor: null },
     '/priority/uxs': uxs,
-    '/priority/energy-theft': { ...uxs, total: 0, sources: 0, acled_events: 0, months: [], breakdown: {}, states: {} },
+    '/priority/electricity': electricity,
     '/persons': { items: [{ ...person, claims: undefined }], total: 1 },
     '/persons/5': person,
     ...extra,
@@ -216,14 +234,44 @@ describe('Priority topics', () => {
     expect(screen.getByText(/1 of these events come from ACLED/)).toBeInTheDocument()
   })
 
-  it('switches to electricity theft and shows the empty state', async () => {
-    renderAt('/priority/electricity')
+  it('shows electricity layers on separate tabs, each with its own events', async () => {
+    const cutoff: EventDetail = {
+      ...attack,
+      id: 77,
+      description: 'Gunmen cut power to a synthetic town during a roadblock.',
+      uxs_activity: null,
+      uxs_platform: null,
+      uxs_missions: [],
+      uxs_payloads: [],
+      grid_interaction: 'deliberate_outage_or_sabotage',
+      energy_indicators: ['outage_in_contested_area'],
+    }
+    const { fetchMock } = renderAt('/priority/electricity', {
+      '/events': { items: [cutoff], next_cursor: null },
+    })
     expect(await screen.findByRole('heading', { name: 'Electricity theft' })).toBeInTheDocument()
-    expect(
-      await screen.findByText(/No electricity theft events in this period/),
-    ).toBeInTheDocument()
     expect(screen.getByText(/Sites are never inferred/)).toBeInTheDocument()
+    // Layer 1 is the default tab.
+    expect(screen.getByRole('tab', { name: 'Reported' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('Kind of interaction')).toBeInTheDocument()
+    expect(screen.getAllByText('Deliberate outage or sabotage').length).toBeGreaterThan(0)
+    expect(screen.getByText('Indicator: Outage in contested area')).toBeInTheDocument()
+    expect(screen.getByText(/2 of these events come from ACLED/)).toBeInTheDocument()
+    const urls = () => fetchMock.mock.calls.map(([u]) => String(u))
+    expect(urls().some((u) => u.includes('/events?') && u.includes('topic=grid'))).toBe(true)
+
+    // Layer 2 carries its "not a theft claim" label and filters events by indicator.
+    fireEvent.click(screen.getByRole('tab', { name: 'Indicators' }))
+    expect(await screen.findByText(/indicator, not a theft claim\)/)).toBeInTheDocument()
+    expect(screen.getAllByText('Fuel theft').length).toBeGreaterThan(0)
+    await waitFor(() => expect(urls().some((u) => u.includes('topic=energy_indicator'))).toBe(true))
     expect(screen.queryByText(/come from ACLED/)).not.toBeInTheDocument()
+
+    // Layer 3 is not built and says so, as analysis rather than reporting.
+    fireEvent.click(screen.getByRole('tab', { name: 'Assessments' }))
+    expect(await screen.findByText('Not built yet')).toBeInTheDocument()
+    expect(screen.getByText(/never as a sourced finding/)).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Period' })).not.toBeInTheDocument()
   })
 })
 

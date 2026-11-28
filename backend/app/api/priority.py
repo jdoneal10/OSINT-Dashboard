@@ -1,5 +1,8 @@
 """Priority-topic panels (ADR 0009): unmanned systems and electricity theft.
 
+The electricity panel shows ADR 0014's layers side by side and never merged: reported grid
+interactions and indicators. Municipal assessments (layer 3) are not built yet.
+
 Counts describe reported events only; they track what sources report, not underlying
 activity. The escalation ladder applies the owner framework (owner judgment) to each event's
 reported platform and payload; see ``app.analytics.priority``.
@@ -14,7 +17,13 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.analytics.priority import TopicSummary, energy_summary, uxs_summary
+from app.analytics.priority import (
+    TopicSummary,
+    energy_summary,
+    grid_summary,
+    indicator_summary,
+    uxs_summary,
+)
 from app.db.session import get_session
 
 router = APIRouter(prefix="/priority", tags=["priority"])
@@ -57,9 +66,23 @@ class TopicOut(BaseModel):
     caveat: str = CAVEAT
 
 
+INDICATOR_NOTE = (
+    "Indicators are reported facts that suggest electricity theft without claiming it "
+    "(indicator, not a theft claim). They never make a record a theft case. Fuel theft is "
+    "an indicator by owner judgment (the owner framework holds that networks tapping "
+    "pipelines also tap the grid); fuel theft itself is not electricity theft."
+)
+
+
 class UxsOut(TopicOut):
     ladder: list[LadderOut]
     ladder_note: str = LADDER_NOTE
+
+
+class ElectricityOut(BaseModel):
+    reported: TopicOut  # layer 1: reported grid interactions, theft as one kind
+    indicators: TopicOut  # layer 2: indicator, not a theft claim
+    indicator_note: str = INDICATOR_NOTE
 
 
 def _topic(s: TopicSummary) -> dict[str, object]:
@@ -93,3 +116,17 @@ def energy_theft(
     include_out_of_aoi: Annotated[bool, Query()] = False,
 ) -> TopicOut:
     return TopicOut(**_topic(energy_summary(session, start, end, include_out_of_aoi)))
+
+
+@router.get("/electricity", response_model=ElectricityOut)
+def electricity(
+    session: DB,
+    start: dt.date | None = None,
+    end: dt.date | None = None,
+    include_out_of_aoi: Annotated[bool, Query()] = False,
+) -> ElectricityOut:
+    """IR 9 by ADR 0014 layer; each layer is counted on its own."""
+    return ElectricityOut(
+        reported=TopicOut(**_topic(grid_summary(session, start, end, include_out_of_aoi))),
+        indicators=TopicOut(**_topic(indicator_summary(session, start, end, include_out_of_aoi))),
+    )

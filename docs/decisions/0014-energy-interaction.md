@@ -1,6 +1,6 @@
 # ADR 0014: Energy interaction: reported grid interactions, indicators and municipal assessments
 
-- **Status:** Accepted by the owner, 2026-11-22 (see Owner decisions). Built: schema (step 2), the ACLED pass (step 5), prompt `extract-v11` (step 4, live since 2026-11-23) and grid labeling (step 6).
+- **Status:** Accepted by the owner, 2026-11-22 (see Owner decisions). Built: schema (step 2), the ACLED pass (step 5), prompt `extract-v11` (step 4, live since 2026-11-23), grid labeling (step 6) and the panel's reported and indicator tabs (step 8, 2026-11-28: `/priority/electricity`). Not built: municipal assessments (step 7); the panel's assessments tab says so.
 - **Relates to:** ADR 0008 (hard rules), ADR 0009 (UxS and electricity-theft focus), ADR 0012
   (critical-infrastructure keep rule), owner framework `docs/framework/uxs-and-electricity-theft.md` §2.
 

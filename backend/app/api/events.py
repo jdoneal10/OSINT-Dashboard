@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry
 from pydantic import BaseModel
-from sqlalchemy import Select, cast, false, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, cast, false, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.db.models import BORDER_THREATS, Actor, Event, Source, actor_events, event_documents
@@ -36,16 +36,21 @@ class EventFilters(BaseModel):
     topic: list[str] | None = None
 
 
-TOPICS = ("uxs", "energy_theft")
+TOPICS = ("uxs", "energy_theft", "grid", "energy_indicator")
 
 
 def topic_clause(topics: list[str]) -> Any:
-    """Priority topics (ADR 0009): events with UxS or electricity-theft detail."""
-    clauses = []
+    """Priority topics (ADR 0009): events with UxS or electricity-theft detail, and ADR 0014's
+    layers: any reported grid interaction, or any reported indicator."""
+    clauses: list[ColumnElement[bool]] = []
     if "uxs" in topics:
         clauses.append(Event.uxs_activity.is_not(None))
     if "energy_theft" in topics:
         clauses.append(Event.energy_method.is_not(None))
+    if "grid" in topics:
+        clauses.append(Event.grid_interaction.is_not(None))
+    if "energy_indicator" in topics:
+        clauses.append(func.cardinality(Event.energy_indicators) > 0)
     return or_(*clauses) if clauses else false()
 
 

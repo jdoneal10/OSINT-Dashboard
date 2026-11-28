@@ -64,6 +64,14 @@ def topics(seeded: Session) -> dict[str, int]:
                      energy_powered=["crypto_mining"], energy_facilitator="none_reported",
                      energy_scale="130 mining rigs", state="Sinaloa"),
         "plain": ev("f", dt.date(2026, 11, 6), event_type="Battles"),
+        # ADR 0014: a non-theft grid interaction that also carries an indicator, and an
+        # indicator alone.
+        "cutoff": ev("g", dt.date(2026, 10, 20), event_type="Riots",
+                     grid_interaction="deliberate_outage_or_sabotage",
+                     energy_indicators=["outage_in_contested_area"]),
+        "tap": ev("h", dt.date(2026, 11, 7), energy_indicators=["fuel_theft"], state="Puebla"),
+        "tap_abroad": ev("i", dt.date(2026, 11, 7), energy_indicators=["fuel_theft"],
+                         in_aoi=False),
     }  # fmt: skip
     seeded.commit()
     return ids
@@ -96,6 +104,40 @@ def test_energy_summary(client: TestClient, topics: dict[str, int]) -> None:
     assert body["breakdown"]["powered"] == {"crypto_mining": 1}
     assert body["breakdown"]["method"] == {"illegal_line_connection": 1}
     assert body["states"] == {"Sinaloa": 1}
+
+
+def test_electricity_layers_are_counted_apart(client: TestClient, topics: dict[str, int]) -> None:
+    body = client.get("/priority/electricity").json()
+    reported, indicators = body["reported"], body["indicators"]
+    # Layer 1: every reported grid interaction, theft as one kind.
+    assert reported["total"] == 2
+    assert reported["breakdown"]["kind"] == {"theft": 1, "deliberate_outage_or_sabotage": 1}
+    # Theft detail comes only from the theft case.
+    assert reported["breakdown"]["method"] == {"illegal_line_connection": 1}
+    assert reported["breakdown"]["powered"] == {"crypto_mining": 1}
+    assert [m["month"] for m in reported["months"]] == ["2026-10", "2026-11"]
+    # Layer 2: an indicator never turns into a reported case, and an event can be in both.
+    assert indicators["total"] == 2  # out-of-AOI tap left out
+    assert indicators["breakdown"]["indicator"] == {"outage_in_contested_area": 1, "fuel_theft": 1}
+    assert indicators["states"] == {"Michoacán": 1, "Puebla": 1}
+    assert "not a theft claim" in body["indicator_note"]
+    assert "not of underlying activity" in reported["caveat"]
+    everywhere = client.get("/priority/electricity", params={"include_out_of_aoi": True}).json()
+    assert everywhere["indicators"]["total"] == 3
+    windowed = client.get("/priority/electricity", params={"start": "2026-11-01"}).json()
+    assert (windowed["reported"]["total"], windowed["indicators"]["total"]) == (1, 1)
+
+
+def test_events_filter_by_electricity_layer(client: TestClient, topics: dict[str, int]) -> None:
+    grid = client.get("/events", params={"topic": "grid"}).json()["items"]
+    assert {e["id"] for e in grid} == {topics["mining"], topics["cutoff"]}
+    ind = client.get("/events", params={"topic": "energy_indicator"}).json()["items"]
+    assert {e["id"] for e in ind} == {topics["cutoff"], topics["tap"]}
+    cutoff = next(e for e in ind if e["id"] == topics["cutoff"])
+    assert (cutoff["grid_interaction"], cutoff["energy_indicators"]) == (
+        "deliberate_outage_or_sabotage",
+        ["outage_in_contested_area"],
+    )
 
 
 def test_events_topic_filter_and_fields(client: TestClient, topics: dict[str, int]) -> None:

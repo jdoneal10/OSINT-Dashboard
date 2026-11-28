@@ -487,6 +487,15 @@ export interface UxsSummary extends TopicSummary {
   ladder_note: string
 }
 
+/** /priority/electricity (ADR 0014): each layer counted on its own, never merged. */
+export interface ElectricitySummary {
+  /** Layer 1: reported grid interactions, theft as one kind. */
+  reported: TopicSummary
+  /** Layer 2: indicator, not a theft claim. */
+  indicators: TopicSummary
+  indicator_note: string
+}
+
 export interface EventPage {
   items: EventDetail[]
   next_cursor: string | null

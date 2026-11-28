@@ -36,7 +36,7 @@ import type {
   ReferenceCollection,
   SeizureSeries,
   SourceCount,
-  TopicSummary,
+  ElectricitySummary,
   UxsSummary,
 } from './types'
 
@@ -100,8 +100,8 @@ export const api = {
     getJson<EventPage>(`/events${toQuery(params)}`, init),
   priorityUxs: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<UxsSummary>(`/priority/uxs${toQuery(params)}`, init),
-  priorityEnergy: (params: Record<string, unknown>, init?: RequestInit) =>
-    getJson<TopicSummary>(`/priority/energy-theft${toQuery(params)}`, init),
+  priorityElectricity: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<ElectricitySummary>(`/priority/electricity${toQuery(params)}`, init),
   persons: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<PersonPage>(`/persons${toQuery(params)}`, init),
   person: (id: number, params: Record<string, unknown>, init?: RequestInit) =>

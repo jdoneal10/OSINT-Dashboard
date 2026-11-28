@@ -95,6 +95,12 @@ export const categoryLabel = (key: string): string =>
 
 export type Topic = 'uxs' | 'energy_theft'
 
+/** Event-list topic filters: the priority topics and ADR 0014's electricity layers. */
+export type EventTopic = Topic | 'grid' | 'energy_indicator'
+
+/** Electricity panel tabs (ADR 0014): reported, indicators, assessments; never merged. */
+export type ElectricityLayer = 'reported' | 'indicators' | 'assessments'
+
 export interface Period {
   key: string
   label: string
