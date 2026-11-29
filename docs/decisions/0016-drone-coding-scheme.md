@@ -78,7 +78,7 @@ The first test case is the alleged Ukraine training pipeline: trace how many ind
 ### 5. Process before any schema or prompt change
 Dates follow PLAN.md Phase 3b (v1 frozen by 2026-12-10, validation export by 2027-01-04, data freeze 2027-02-05; the paper is due at the end of March 2027).
 
-1. **Pilot.** The owner codes 20 records with this draft. They're drawn with a different random seed from the validation sample, their IDs are logged, and they are excluded from validation. Every ambiguity becomes a written rule.
+1. **Pilot.** *Drawn 2026-11-29: sample `pilot-20261129`, seed 336574904, 20 records (8 news, 12 ACLED), registered in `coding_samples` so validation draws exclude it; packet in `data/raw/coding/pilot-20261129/` (`python -m app.coding.pilot`).* The owner codes 20 records with this draft. They're drawn with a different random seed from the validation sample, their IDs are logged, and they are excluded from validation. Every ambiguity becomes a written rule.
 2. **Freeze v1.** Record the final scheme in this ADR, with status Accepted.
 3. **Schema and prompt.**
    - Add the v1 fields: new columns or a drone-coding table, plus a `claims` table.

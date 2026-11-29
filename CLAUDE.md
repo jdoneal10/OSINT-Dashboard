@@ -86,6 +86,7 @@ docs/            architecture.md, data-sources.md, decisions/ (ADRs)
 - `make reextract` — queue documents extracted under an older prompt version (except `extract-v9`, the labeled one, and hand-corrected documents; ADR 0004 amendment 2); the next pipeline run submits them as one Batch API job (50% price)
 - `cd backend && uv run python -m app.reports.charts.demo_charts` — render notional samples of each INTSUM chart type to `data/chart_samples/` (gitignored)
 - `cd backend && uv run python -m app.analytics.patterns [--as-of YYYY-MM-DD]` — emerging-pattern candidates for IRs 8 and 9 (ADR 0015; local, no API calls); the worker runs it daily at 15:00 UTC. `--as-of` backtests: it prints what would have been flagged then and stores nothing
+- `cd backend && uv run python -m app.coding.pilot [--n 20] [--seed S] [--name pilot-YYYYMMDD]` — blind pilot packet for the drone coding scheme (ADR 0016): stratified draw registered in `coding_samples` so later draws exclude it; writes `pilot_coding.xlsx`, `pilot_texts.md`, `codebook.md` and `key.json` to `data/raw/coding/<name>/` (holds ACLED text: never commit or share)
 - `make eval [MODELS=qwen3:4b,gemma3:4b] [PROMPT=extract-v3]` — precision/filter-recall report from the owner's labels into `docs/evaluations/` (model comparison uses local Ollama only); the default prompt is the labeled `extract-v9`
 
 ## Engineering conventions

@@ -874,6 +874,28 @@ class PatternCandidate(TimestampMixin, Base):
     last_detected_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
 
 
+# Hand-coding samples (ADR 0016): every draw is registered so that later draws exclude it.
+CODING_PURPOSES = ("pilot", "validation", "recode")
+
+
+class CodingSample(TimestampMixin, Base):
+    """One drawn sample of records for the owner's hand-coding. ``event_ids`` are the records
+    in it; a pilot's records never enter validation. The coded sheet itself stays in
+    ``data/raw/coding/`` (it holds ACLED text, which is never committed or redistributed)."""
+
+    __tablename__ = "coding_samples"
+    __table_args__ = (_check_in("purpose", CODING_PURPOSES, "purpose"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    purpose: Mapped[str] = mapped_column(String(16))
+    scheme_version: Mapped[str] = mapped_column(String(64))
+    seed: Mapped[int] = mapped_column(BigInteger, unique=True)
+    event_ids: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    strata: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    output_dir: Mapped[str] = mapped_column(Text)
+
+
 class Annotation(TimestampMixin, Base):
     """Analyst notes. Never sent to any external API (CLAUDE.md LLM pipeline rules)."""
 

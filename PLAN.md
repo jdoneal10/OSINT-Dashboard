@@ -210,7 +210,7 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 
 | By | Milestone | Who |
 |---|---|---|
-| 2026-12-02 | Phase 3 gate closed and PR #5 merged; Phase 3b on a fresh branch; blind pilot export (20 records, separate seed) | owner, Claude Code |
+| 2026-12-02 | Phase 3 gate closed and PR #5 merged; Phase 3b on a fresh branch; blind pilot export (20 records, separate seed) — **done 2026-11-29** (`pilot-20261129`) | owner, Claude Code |
 | 2026-12-10 | Pilot coded, ADR 0016 open questions answered, **v1 frozen** | owner |
 | 2026-12-18 | Schema and claim records; new extraction prompt; three-run comparison done; anchor-import tool | Claude Code |
 | 2026-12-31 | Re-extraction of drone records (Batch API; runs over the holidays without the owner); CSV export, codebook and snapshot tooling | Claude Code |
