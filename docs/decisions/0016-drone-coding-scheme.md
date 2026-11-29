@@ -76,6 +76,8 @@ Kept small: one coder labels 120+ records, and every added field costs reliabili
 The first test case is the alleged Ukraine training pipeline: trace how many independent originating sources sit behind the articles that repeat it.
 
 ### 5. Process before any schema or prompt change
+Dates follow PLAN.md Phase 3b (v1 frozen by 2026-12-10, validation export by 2027-01-04, data freeze 2027-02-05; the paper is due at the end of March 2027).
+
 1. **Pilot.** The owner codes 20 records with this draft. They're drawn with a different random seed from the validation sample, their IDs are logged, and they are excluded from validation. Every ambiguity becomes a written rule.
 2. **Freeze v1.** Record the final scheme in this ADR, with status Accepted.
 3. **Schema and prompt.**
@@ -122,7 +124,7 @@ Leads from secondary reporting, to verify in primary Spanish-language reporting 
 - About 90% of drone events (284 of 315) come from ACLED, so trend findings are ACLED-derived. Reporting intensity may have grown over time, so drone events should be normalized against all ACLED events in the same states before claiming a rise in use. The dashboard stores those events and can produce the denominator.
 - About 60% of events (190 of 315) name no actor, which limits actor comparisons.
 - Platform is unknown on nearly every record, so rung findings rest on a small explicit subset and on qualitative cases, not on counts. Report the rung "?" share.
-- Event-level data has a gap from 2025-11 to 2026-10. ACLED's ~12-month release lag will close part of it by early 2027; weekly ACLED counts and verified anchors cover the rest.
+- Event-level data has a gap from 2025-11 to 2026-10. ACLED's ~12-month release lag closes only part of it by the data freeze on 2027-02-05 (events through about 2026-01); weekly ACLED counts and verified anchors cover the rest.
 - Fatalities are event totals, so lethality can be attributed to drones only where F6 is explicit.
 - The capstone's reference notes state the diffusion mechanism (imitation from Ukraine, commercial availability, a freelance pilot labor market) as settled. It is an assumption for the Key Assumptions Check, not a finding.
 
