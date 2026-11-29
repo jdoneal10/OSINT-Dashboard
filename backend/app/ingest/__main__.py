@@ -8,6 +8,8 @@ make ingest SOURCE=acled DELETED=1          # ACLED deleted-events reconciliatio
 make ingest SOURCE=acled-weekly FILE=...    # ACLED weekly aggregate workbook (ADR 0011)
 make ingest SOURCE=dataminr                 # First Alert digests in data/raw/dataminr/inbox/
 make ingest SOURCE=dataminr FILE=...        # one digest .txt from elsewhere (left in place)
+make ingest SOURCE=pixtoday FILE=...        # a PiX events export (owner download; ADR 0010)
+make ingest SOURCE=search PROVIDER=gdelt    # topic search (or marginalia; ADR 0010 amdt 5)
 """
 
 from __future__ import annotations
@@ -20,7 +22,17 @@ from pathlib import Path
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.ingest import acled, acled_weekly, cbp, dataminr, designations, news, sesnsp
+from app.ingest import (
+    acled,
+    acled_weekly,
+    cbp,
+    dataminr,
+    designations,
+    news,
+    pixtoday,
+    search,
+    sesnsp,
+)
 
 
 def _cbp(args: argparse.Namespace) -> int:
@@ -39,6 +51,12 @@ def _acled(args: argparse.Namespace) -> int:
 
 def _news(args: argparse.Namespace) -> int:
     return news.run_news(args.feed or None)
+
+
+def _search(args: argparse.Namespace) -> int:
+    if not args.provider:
+        raise SystemExit("search needs --provider gdelt or --provider marginalia")
+    return search.run_search(args.provider, args.topic or None)
 
 
 def _sesnsp(args: argparse.Namespace) -> int:
@@ -60,12 +78,21 @@ def _dataminr(args: argparse.Namespace) -> int:
     return dataminr.run_inbox([Path(args.file)] if args.file else None)
 
 
+def _pixtoday(args: argparse.Namespace) -> int:
+    if not args.file:
+        print("pixtoday imports an owner export: pass FILE=... (robots.txt blocks fetching)")
+        return 2
+    return pixtoday.run_file(Path(args.file))
+
+
 INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "cbp": _cbp,
     "acled": _acled,
     "acled-weekly": _acled_weekly,
     "dataminr": _dataminr,
     "news": _news,
+    "pixtoday": _pixtoday,
+    "search": _search,
     "designations": lambda _args: designations.run_designations(),
     "sesnsp": _sesnsp,
 }
@@ -76,7 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", nargs="?", help="source slug: " + ", ".join(INGESTERS))
     parser.add_argument("--since", type=dt.date.fromisoformat, help="YYYY-MM-DD (backfill start)")
     parser.add_argument(
-        "--file", help="import a manually downloaded file (cbp, sesnsp, acled-weekly, dataminr)"
+        "--file",
+        help="import a manually downloaded file (cbp, sesnsp, acled-weekly, dataminr, pixtoday)",
     )
     parser.add_argument(
         "--snapshot-date",
@@ -86,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--all", action="store_true", help="every allowed file series (cbp)")
     parser.add_argument("--deleted", action="store_true", help="deleted-events pull (acled)")
     parser.add_argument("--feed", action="append", help="news feed slug (repeatable)")
+    parser.add_argument("--provider", choices=["gdelt", "marginalia"], help="search provider")
+    parser.add_argument("--topic", action="append", help="search topic slug (repeatable)")
     parser.add_argument("--through", help="last month with real data, YYYY-MM (sesnsp)")
     parser.add_argument(
         "--reprocess", action="store_true", help="re-apply raw pages on disk (acled)"
