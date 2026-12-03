@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     repo_root: Path = REPO_ROOT
     # Raw source snapshots (gitignored). Overridable so tests never write into the repo.
     data_raw_dir: Path = REPO_ROOT / "data" / "raw"
+    # Annotated map snapshot specs and their PNG exports (gitignored; analytic products).
+    data_snapshots_dir: Path = REPO_ROOT / "data" / "snapshots"
 
     @property
     def reference_dir(self) -> Path:

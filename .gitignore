@@ -46,3 +46,5 @@ logs/
 
 # Rendered chart samples (notional data; regenerate with the charts demo)
 data/chart_samples/
+# Annotated map snapshots: owner's analytic products, kept local.
+data/snapshots/

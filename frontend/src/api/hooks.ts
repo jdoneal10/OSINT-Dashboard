@@ -335,3 +335,21 @@ export function usePersonMutations() {
     remove: useMutation({ mutationFn: (id: number) => api.deletePerson(id), onSuccess: refresh }),
   }
 }
+
+export const useSnapshots = () =>
+  useQuery({ queryKey: ['snapshots'], queryFn: ({ signal }) => api.snapshots({ signal }) })
+
+export const useSnapshot = (name: string) =>
+  useQuery({
+    queryKey: ['snapshots', name],
+    queryFn: ({ signal }) => api.snapshot(name, { signal }),
+    retry: false,
+  })
+
+export function useSaveSnapshotPng(name: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (png: Blob) => api.saveSnapshotPng(name, png),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['snapshots'] }),
+  })
+}

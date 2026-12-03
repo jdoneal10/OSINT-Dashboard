@@ -13,6 +13,7 @@ import PersonPage from './pages/PersonPage'
 import PersonsPage from './pages/PersonsPage'
 import PatternsPage from './pages/PatternsPage'
 import PriorityPage from './pages/PriorityPage'
+import SnapshotPage from './pages/SnapshotPage'
 import UxsLabelingPage from './pages/UxsLabelingPage'
 
 export const routes: RouteObject[] = [
@@ -33,6 +34,8 @@ export const routes: RouteObject[] = [
       { path: 'persons/review', element: <MergeReviewPage /> },
       { path: 'persons/:id', element: <PersonPage /> },
       { path: 'designations', element: <DesignationsPage /> },
+      { path: 'snapshots', element: <SnapshotPage /> },
+      { path: 'snapshots/:name', element: <SnapshotPage /> },
       { path: 'labeling', element: <LabelingPage /> },
       { path: 'labeling/grid', element: <GridLabelingPage /> },
       { path: 'labeling/uxs', element: <UxsLabelingPage /> },

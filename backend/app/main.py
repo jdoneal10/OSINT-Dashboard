@@ -29,6 +29,7 @@ from app.api import (
     persons,
     priority,
     reference,
+    snapshots,
     uxs_labels,
 )
 from app.core.config import get_settings
@@ -83,6 +84,7 @@ def create_app() -> FastAPI:
         priority,
         patterns,
         claims,
+        snapshots,
     ):
         app.include_router(module.router)
     return app

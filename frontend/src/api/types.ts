@@ -764,3 +764,63 @@ export interface TopicReview<T extends TopicReviewItem = TopicReviewItem> {
 }
 export type GridReview = TopicReview<GridReviewItem>
 export type UxsReview = TopicReview<UxsReviewItem>
+
+/** Annotated map snapshots (``/snapshots``): chosen records with the owner's analytic text. */
+export type SnapshotColor =
+  'blue' | 'orange' | 'aqua' | 'yellow' | 'magenta' | 'green' | 'violet' | 'red'
+export type LonLat = [number, number]
+
+export interface SnapshotCategory {
+  key: string
+  label: string
+  color: SnapshotColor
+}
+
+export interface SnapshotItem {
+  n: number
+  category: string
+  text: string
+  record: { kind: 'event' | 'seizure' | 'cluster'; id: number } | null
+  at: LonLat | null
+  /** Degrees from the point to its numbered badge. */
+  badge: [number, number]
+  lon: number
+  lat: number
+  /** Located only to the state: drawn hollow. */
+  state_level: boolean
+  source: string | null
+}
+
+export interface SnapshotSpec {
+  title: string
+  subtitle: string
+  bounds: [LonLat, LonLat]
+  categories: SnapshotCategory[]
+  areas: { category: string; center: LonLat; radius: [number, number]; angle: number }[]
+  arrows: { category: string; start: LonLat; end: LonLat; curve: number; dashed: boolean }[]
+  labels: { text: string; at: LonLat; category: string | null }[]
+  judgments: string[]
+  notes: string
+}
+
+export interface Snapshot {
+  name: string
+  spec: SnapshotSpec
+  items: SnapshotItem[]
+  sources: string[]
+  /** Any ACLED record: the sheet carries ACLED's attribution. */
+  acled: boolean
+  png_saved_at: string | null
+}
+
+export interface SnapshotSummary {
+  name: string
+  title: string
+  modified: string
+  png_saved_at: string | null
+}
+
+export interface SavedPng {
+  path: string
+  bytes: number
+}

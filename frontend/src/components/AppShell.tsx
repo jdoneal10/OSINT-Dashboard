@@ -12,6 +12,7 @@ const NAV = [
   { to: '/news', label: 'News feed', end: false },
   { to: '/persons', label: 'People', end: false },
   { to: '/designations', label: 'Designations', end: false },
+  { to: '/snapshots', label: 'Snapshots', end: false },
   { to: '/labeling', label: 'Labeling', end: false },
 ]
 
