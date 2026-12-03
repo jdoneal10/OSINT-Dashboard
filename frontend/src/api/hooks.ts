@@ -248,6 +248,29 @@ export const usePatternCandidates = (params: Record<string, unknown>) =>
     placeholderData: keepPreviousData,
   })
 
+/** Claims about how drone capability spreads (ADR 0016 §4), with the owner's controls. */
+export const useClaims = (params: Record<string, unknown>) =>
+  useQuery({
+    queryKey: ['claims', params],
+    queryFn: ({ signal }) => api.claims(params, { signal }),
+    placeholderData: keepPreviousData,
+  })
+
+export function useClaimActions() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: ['claims'] })
+  const dispute = useMutation({
+    mutationFn: ({ id, disputed, note }: { id: number; disputed: boolean; note?: string | null }) =>
+      api.disputeClaim(id, { disputed, note }),
+    onSuccess: refresh,
+  })
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteClaim(id),
+    onSuccess: refresh,
+  })
+  return { dispute, remove }
+}
+
 export const usePriorityElectricity = (params: Record<string, unknown>) =>
   useQuery({
     queryKey: ['priority', 'electricity', params],

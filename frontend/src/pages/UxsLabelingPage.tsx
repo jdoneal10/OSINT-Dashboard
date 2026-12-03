@@ -6,11 +6,11 @@ const UXS: TopicConfig<UxsReviewItem> = {
   topic: 'uxs',
   title: 'UxS labeling',
   intro:
-    'Judge the unmanned-system fields only: activity, platform, missions, payloads and ' +
-    'capabilities. ' +
+    'Judge the unmanned-system fields only: activity, platform, missions, payloads, ' +
+    'capabilities and carrier evidence. ' +
     'Wrong = no criminal unmanned system at all (for example a police or military drone, or ' +
     'drone use that belongs to another event).',
-  correctTitle: 'Activity, platform and every mission, payload and capability are right',
+  correctTitle: 'Activity, platform and every mission, payload, capability and carrier are right',
   wrongTitle: 'No criminal unmanned system at all',
   items: (item) => [
     { key: 'activity', text: `Activity: ${categoryLabel(item.activity)}` },
@@ -22,6 +22,7 @@ const UXS: TopicConfig<UxsReviewItem> = {
       text: `Capability: ${categoryLabel(c)}`,
       dashed: true,
     })),
+    ...item.carriers.map((c) => ({ key: c, text: `Carrier: ${categoryLabel(c)}`, dashed: true })),
   ],
   empty: 'No events with UxS fields yet.',
 }

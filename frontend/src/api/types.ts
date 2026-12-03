@@ -92,6 +92,8 @@ export interface EventDetail {
   uxs_payloads?: string[]
   /** Ladder rungs 6-8 the source reports (extract-v13, uxs-v5; ADR 0009 amendment 2). */
   uxs_capabilities?: string[]
+  /** Diffusion-carrier evidence the source reports (extract-v14, uxs-v6; ADR 0016 F8). */
+  uxs_carriers?: string[]
   /** Reported electricity theft (extract-v7): method, what it powered, facilitator role. */
   energy_method?: string | null
   energy_powered?: string[]
@@ -522,6 +524,37 @@ export interface PatternCandidate {
   last_detected_at: string
 }
 
+/** A claim about how drone capability spreads, as one source reports it (ADR 0016 §4). */
+export interface Claim {
+  id: number
+  document_id: number
+  document_title: string | null
+  source: string
+  source_url: string | null
+  reported_on: string
+  summary: string
+  mechanism: string
+  claim_type: string
+  /** A role or institution, never a person. */
+  claimant: string
+  cited_origin: string | null
+  specificity: string
+  organization: string | null
+  evidence: string | null
+  reliability: string
+  credibility: number
+  status: 'reported' | 'disputed'
+  dispute_note: string | null
+  prompt_version: string | null
+}
+
+export interface ClaimList {
+  total: number
+  mechanisms: Record<string, number>
+  items: Claim[]
+  caveat: string
+}
+
 export interface PatternCandidates {
   items: PatternCandidate[]
   as_of: string | null
@@ -673,6 +706,7 @@ export interface UxsLabelRecord extends TopicLabelRecord {
   judged_missions: string[]
   judged_payloads: string[]
   judged_capabilities: string[]
+  judged_carriers: string[]
 }
 
 export interface TopicLabelInput {
@@ -717,6 +751,7 @@ export interface UxsReviewItem extends TopicReviewItem {
   missions: string[]
   payloads: string[]
   capabilities: string[]
+  carriers: string[]
   label: UxsLabelRecord | null
 }
 

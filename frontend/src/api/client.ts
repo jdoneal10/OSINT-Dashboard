@@ -6,6 +6,8 @@ import type {
   ActorSummary,
   Adjacency,
   AreaProps,
+  Claim,
+  ClaimList,
   ClusterDetail,
   CrimeChoropleth,
   CrimeMethodology,
@@ -105,6 +107,11 @@ export const api = {
     getJson<ElectricitySummary>(`/priority/electricity${toQuery(params)}`, init),
   patternCandidates: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<PatternCandidates>(`/patterns/candidates${toQuery(params)}`, init),
+  claims: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<ClaimList>(`/claims${toQuery(params)}`, init),
+  disputeClaim: (id: number, body: { disputed: boolean; note?: string | null }) =>
+    sendJson<Claim>('PUT', `/claims/${id}/dispute`, body),
+  deleteClaim: (id: number) => sendJson<undefined>('DELETE', `/claims/${id}`),
   persons: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<PersonPage>(`/persons${toQuery(params)}`, init),
   person: (id: number, params: Record<string, unknown>, init?: RequestInit) =>

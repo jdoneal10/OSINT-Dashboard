@@ -193,6 +193,34 @@ const electricity: ElectricitySummary = {
   indicator_note: 'Indicators are reported facts (indicator, not a theft claim).',
 }
 
+const claim = {
+  id: 3,
+  document_id: 12,
+  document_title: 'Synthetic article',
+  source: 'Synthetic Press',
+  source_url: 'https://press.example/9',
+  reported_on: '2026-11-20',
+  summary: 'A synthetic report alleges that foreign instructors trained the cell.',
+  mechanism: 'foreign_training',
+  claim_type: 'allegation',
+  claimant: 'a Synthetic Press reporter',
+  cited_origin: 'a hearing',
+  specificity: 'specific',
+  organization: 'Cartel Sintético',
+  evidence: 'instructores extranjeros',
+  reliability: 'C',
+  credibility: 3,
+  status: 'reported',
+  dispute_note: null,
+  prompt_version: 'extract-v14',
+}
+const claims = {
+  total: 1,
+  mechanisms: { foreign_training: 1 },
+  items: [claim],
+  caveat: 'Claims as their sources report them, not findings.',
+}
+
 function renderAt(path: string, extra: Record<string, unknown> = {}) {
   const fetchMock = mockApi({
     '/health': { status: 'ok', version: '0', db: 'ok', postgis_version: '3.5', worker_last_heartbeat: null },
@@ -204,6 +232,7 @@ function renderAt(path: string, extra: Record<string, unknown> = {}) {
     '/priority/electricity': electricity,
     '/persons': { items: [{ ...person, claims: undefined }], total: 1 },
     '/persons/5': person,
+    '/claims': claims,
     ...extra,
   }) // prettier-ignore
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -232,6 +261,33 @@ describe('Priority topics', () => {
     expect(urls.some((u) => u.includes('/events?') && u.includes('topic=uxs'))).toBe(true)
     expect(urls.some((u) => u.includes('/events/geojson') && u.includes('topic=uxs'))).toBe(true)
     expect(screen.getByText(/1 of these events come from ACLED/)).toBeInTheDocument()
+  })
+
+  it('lists claims as reported, with the owner able to dispute or delete them', async () => {
+    const { fetchMock } = renderAt('/priority/uxs')
+    expect(
+      await screen.findByText(
+        'A synthetic report alleges that foreign instructors trained the cell.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Claims as their sources report them/)).toBeInTheDocument()
+    expect(screen.getByText(/Claimant: a Synthetic Press reporter/)).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Foreign training (1)' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Dispute' }))
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+      expect(put?.[0]).toContain('/claims/3/dispute')
+      expect(JSON.parse(String(put?.[1]?.body))).toEqual({ disputed: true })
+    })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, init]) => init?.method === 'DELETE' && String(u).includes('/claims/3'),
+        ),
+      ).toBe(true),
+    )
   })
 
   it('shows electricity layers on separate tabs, each with its own events', async () => {
@@ -581,6 +637,7 @@ describe('UxS labeling (ADR 0009 amendment 1)', () => {
     missions: ['attack'],
     payloads: ['explosive_or_grenade'],
     capabilities: ['coordinated_multi_uxs'],
+    carriers: ['procurement_or_components'],
     evidence: 'used drones to launch explosives',
     prompt_version: 'uxs-v3',
     document_ids: [],
@@ -599,6 +656,7 @@ describe('UxS labeling (ADR 0009 amendment 1)', () => {
       'Mission: Attack',
       'Payload: Explosive or grenade',
       'Capability: Coordinated multi-UxS operation',
+      'Carrier: Procurement or components',
     ])
       expect(screen.getByText(chip)).toBeInTheDocument()
     expect(screen.getByText(/0 of 1 events labeled · Use 1/)).toBeInTheDocument()
