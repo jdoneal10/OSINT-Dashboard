@@ -1,0 +1,50 @@
+[First Alert]
+
+Interval Digest
+1 total alerts
+
+        Top Event Captions
+
+[https://cdn2.dataminr.com/email/icons/watchlist/topic-black.png] Energy | November 30, 18:00 - December 01, 00:00 (HST)
+
+        • Power substation fire reported in Ejemplo, Sonora, Mexico: Local News Outlet via Ejemplo Noticias.
+
+[https://cdn2.dataminr.com/email/icons/watchlist/topic-black.png] Southern Border | November 30, 18:00 - December 01, 00:00 (HST)
+
+        • Power substation fire reported in Ejemplo, Sonora, Mexico: Local News Outlet via Ejemplo Noticias.
+
+[https://cdn2.dataminr.com/email/icons/watchlist/topic-white.png]
+Energy
+1 new alert | 1 Urgent
+
+Urgent
+
+11:40pm November 30, 2026 HST
+
+[https://cdn2.dataminr.com/email/location_pin_icon.png]
+
+Ejemplo, Sonora, Mexico
+
+Power substation fire reported in Ejemplo, Sonora, Mexico: Local News Outlet via Ejemplo Noticias.
+
+  Open in First Alert <https://redirect.dataminr.com/1/mobile/redirect?key=00000000&hash=SYNTHETICHASH7&guid=int-0-html-3&alertId=7000000007-1796112000000-3&view=alert&alertId=7000000007-1796112000000-3>
+  View on Ejemplo Noticias <https://noticias.example.com/local/incendio-subestacion.html>
+
+[https://cdn2.dataminr.com/email/icons/watchlist/topic-white.png]
+Southern Border
+1 new alert | 1 Urgent
+
+Urgent
+
+11:40pm November 30, 2026 HST
+
+[https://cdn2.dataminr.com/email/location_pin_icon.png]
+
+Ejemplo, Sonora, Mexico
+
+Power substation fire reported in Ejemplo, Sonora, Mexico: Local News Outlet via Ejemplo Noticias.
+
+  Open in First Alert <https://redirect.dataminr.com/1/mobile/redirect?key=00000000&hash=SYNTHETICHASH7&guid=int-0-html-3&alertId=7000000007-1796112000000-3&view=alert&alertId=7000000007-1796112000000-3>
+  View on Ejemplo Noticias <https://noticias.example.com/local/incendio-subestacion.html>
+
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

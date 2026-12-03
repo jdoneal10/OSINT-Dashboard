@@ -13,11 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Alert, Document, IngestRun, Source
 from app.ingest import dataminr
-from app.ingest.dataminr import DataminrFormatError, find_gaps, parse_digest
+from app.ingest.dataminr import DataminrFormatError, find_gaps, parse_digest, parse_digests
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "dataminr"
 FIRST = FIXTURES / "01_2026-11-16_1400-1600HST_5_alerts.txt"
 SECOND = FIXTURES / "02_2026-11-16_1800-2000HST_2_alerts.txt"
+TWO_LISTS = FIXTURES / "03_2026-11-30_1800-0000HST_1_alerts.txt"
 UTC = dt.UTC
 
 
@@ -238,3 +239,43 @@ def test_alerts_raised_before_lists_were_named_are_not_repeated(
     _inbox(raw_dir, FIRST, SECOND)
     dataminr.run_inbox()
     assert len(seeded.scalars(select(Alert).where(Alert.rule == "feed_gap")).all()) == 1
+
+
+def test_two_list_digest_splits_by_list_across_a_month_end() -> None:
+    """2026-12-03: two-list emails were read as one list, and a window ending on 1 December
+    was put in 2025 ("window ends before it starts")."""
+    energy, border = parse_digests(TWO_LISTS.read_text())
+    assert (energy.watchlist, border.watchlist) == ("Energy", "Southern Border")
+    for d in (energy, border):
+        assert d.window_start == dt.datetime(2026, 12, 1, 4, tzinfo=UTC)  # 18:00 HST
+        assert d.window_end == dt.datetime(2026, 12, 1, 10, tzinfo=UTC)  # 00:00 HST, 1 Dec
+        assert len(d.alerts) == 1
+    with pytest.raises(DataminrFormatError, match="2 lists"):
+        parse_digest(TWO_LISTS.read_text())
+
+
+def test_window_crossing_a_year_end_keeps_the_later_year() -> None:
+    raw = (
+        SECOND.read_text()
+        .replace(
+            "November 16, 18:00 - November 16, 20:00", "December 31, 18:00 - January 01, 00:00"
+        )
+        .replace("November 16, 2026 HST", "December 31, 2026 HST")
+    )
+    d = parse_digest(raw)
+    assert d.window_start == dt.datetime(2027, 1, 1, 4, tzinfo=UTC)
+    assert d.window_end == dt.datetime(2027, 1, 1, 10, tzinfo=UTC)
+
+
+def test_two_list_file_records_a_window_per_list_and_stores_the_alert_once(
+    seeded: Session, raw_dir: Path
+) -> None:
+    _inbox(raw_dir, TWO_LISTS)
+    assert dataminr.run_inbox() == 0
+    docs = seeded.scalars(select(Document)).all()
+    assert [d.source_key for d in docs] == ["alert:7000000007-1796112000000-3"]
+    run = seeded.scalars(select(IngestRun).where(IngestRun.job == "dataminr")).one()
+    assert run.status == "ok"
+    lists = sorted((f["watchlist"], f["window_start"]) for f in run.params["files"])
+    assert lists == [("Energy", "2026-12-01T04:00:00+00:00"),
+                     ("Southern Border", "2026-12-01T04:00:00+00:00")]  # fmt: skip

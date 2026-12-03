@@ -55,6 +55,17 @@ The owner moved digests back to 6-hour windows on 2026-11-27 to stay under First
 - Gap and stall checks now run **per list**, so one list's digests never hide another's missing ones. Alerts name the list. Alerts raised before this change, which name no list, are not raised again.
 - The connector must pick up the new list's digest emails as well as the "Southern Border" ones.
 
+## Two-list emails and the delivery path (2026-12-03)
+**Parsing.** Since the 2026-11-28 18:00 HST digest, one email carries both lists. Each list has its own window line and its own section ("Energy", then "N new alerts"). The importer read them as one list. Two digests failed (30 Nov 00:00–06:00 and 18:00–24:00 HST), and six were recorded as "Energy" windows only. A window ending on the 1st of a month was also placed in the previous year.
+- The parser now returns one digest per list (`parse_digests`), checks each list's count, and checks the header total against unique alerts (one alert can be listed under both lists).
+- It takes the window year nearest the alerts, so month and year ends are handled.
+- The six runs' window records were re-written from the archived files, the two failed digests were imported, and five false gap and stall alerts were dismissed.
+- No alert was lost: every alert in the misread files had been stored.
+
+**Delivery path.** Every First Alert digest in the owner's Gmail is forwarded from the owner's army.mil address. On 2026-12-03 the owner confirmed that the First Alert licence is personal, and that the army.mil inbox only routes the digests. Rule 1 above still applies: the licence stays personal, and the dashboard reads only the personal Gmail copies. Delivering First Alert straight to the personal address would remove the government mail system from the path. If the licence or the account ever comes through the Army, the source stops.
+
+**Collection gap.** Most missing windows since 2026-11-28 are 12:00–18:00 HST, the digest emailed at 18:00 HST. That email appears not to reach the personal Gmail, so it is a delivery problem, not a parsing one.
+
 ## Consequences
 - The project gains near-real-time social-media and public-Telegram coverage, the gap ADR 0010 left open, without an API key or an outbound connection.
 - Coverage depends on the owner's connector running; the gap alert makes a missed digest visible.

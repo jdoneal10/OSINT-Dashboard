@@ -82,7 +82,7 @@ _WINDOW = re.compile(
     r"(?P<m2>[A-Z][a-z]+) (?P<d2>\d{1,2}), (?P<t2>\d{2}:\d{2}) \((?P<tz>[A-Z]{2,4})\)$"
 )
 _TOTAL = re.compile(r"\b(\d+) total alerts?\b")
-_BODY_START = re.compile(r"^\d+ new alerts?\b")
+_BODY_START = re.compile(r"^(?P<n>\d+) new alerts?\b")
 _PRIORITY = re.compile(r"^(?P<level>Alert|Urgent|Flash)(?P<update> Update)?$")
 _STAMP = re.compile(
     r"^(?P<h>\d{1,2}):(?P<mi>\d{2})(?P<ap>[ap]m) (?P<mon>[A-Z][a-z]+) (?P<d>\d{1,2}), "
@@ -288,48 +288,110 @@ def _parse_alert(prio: re.Match[str], stamp: re.Match[str], rest: list[str]) -> 
     )
 
 
-def parse_digest(raw: str) -> Digest:
-    lines = _clean(raw)
-    window = next((m for line in lines if (m := _WINDOW.match(line))), None)
-    if window is None:
-        raise DataminrFormatError("no digest window line (e.g. 'Watchlist | November 16, ...')")
-    total_m = next((m for line in lines if (m := _TOTAL.search(line))), None)
-    try:
-        start = next(i for i, line in enumerate(lines) if _BODY_START.match(line)) + 1
-    except StopIteration as exc:
-        raise DataminrFormatError("no 'N new alerts' line before the alert list") from exc
+def _closest_year(month: str, day: str, ref: dt.datetime) -> int:
+    """The window line has no year: take the one that puts the date nearest the reference.
 
-    alerts: list[DigestAlert] = []
-    body = lines[start:]
+    A window can cross a month end (30 Nov 18:00 to 1 Dec 00:00) or a year end, so the year
+    cannot come from comparing months (2026-12-03: that put 1 December in 2025).
+    """
+    candidates: list[tuple[float, int]] = []
+    for year in (ref.year - 1, ref.year, ref.year + 1):
+        try:
+            when = dt.datetime(year, _month(month), int(day), tzinfo=ref.tzinfo)
+        except ValueError:  # 29 February in a common year
+            continue
+        candidates.append((abs((when - ref).total_seconds()), year))
+    return min(candidates)[1]
+
+
+def _parse_alerts(body: list[str]) -> list[DigestAlert]:
     heads: list[tuple[int, re.Match[str], re.Match[str]]] = []
     for i, line in enumerate(body):
-        if _END.match(line):
-            body = body[:i]
-            break
         nxt = body[i + 1] if i + 1 < len(body) else ""
         if (prio := _PRIORITY.match(line)) and (stamp := _STAMP.match(nxt)):
             heads.append((i, prio, stamp))
+    alerts: list[DigestAlert] = []
     for n, (at, prio, stamp) in enumerate(heads):
         stop = heads[n + 1][0] if n + 1 < len(heads) else len(body)
         alerts.append(_parse_alert(prio, stamp, body[at + 2 : stop]))
+    return alerts
 
-    total = int(total_m[1]) if total_m else None
-    if total is not None and total != len(alerts):
-        raise DataminrFormatError(f"digest says {total} alerts but {len(alerts)} were parsed")
 
-    # The window line has no year; take it from the alerts (or the current year) and step
-    # back a year when the window month is after the alert month (a digest spanning 1 Jan).
-    tz = _zone(window["tz"])
-    ref = alerts[0].occurred_at.astimezone(tz) if alerts else dt.datetime.now(tz)
+def parse_digests(raw: str) -> list[Digest]:
+    """One digest per list (watchlist) in the file, in file order.
 
-    def year_for(month: str) -> int:
-        return ref.year - 1 if _month(month) > ref.month else ref.year
+    Since 2026-11-28 one email can carry several lists (Energy and Southern Border), each with
+    its own window line in the header and its own section: the list's name, then "N new
+    alerts". A list with no alerts still covers its window, so it is returned with none.
+    """
+    lines = _clean(raw)
+    windows: dict[str, re.Match[str]] = {}
+    for line in lines:
+        if (m := _WINDOW.match(line)) and m["watchlist"].strip() not in windows:
+            windows[m["watchlist"].strip()] = m
+    if not windows:
+        raise DataminrFormatError("no digest window line (e.g. 'Watchlist | November 16, ...')")
+    end = next((i for i, line in enumerate(lines) if _END.match(line)), len(lines))
+    # (list name, index of its "N new alerts" line)
+    sections = [
+        (lines[i], i + 1)
+        for i in range(end - 1)
+        if lines[i] in windows and _BODY_START.match(lines[i + 1])
+    ]
+    if not sections:
+        first = next((i for i, line in enumerate(lines[:end]) if _BODY_START.match(line)), None)
+        if first is None:
+            raise DataminrFormatError("no 'N new alerts' line before the alert list")
+        if len(windows) != 1:
+            raise DataminrFormatError("several lists in the header but no list sections")
+        sections = [(next(iter(windows)), first)]
 
-    w_start = _window_point(window["m1"], window["d1"], window["t1"], year_for(window["m1"]), tz)
-    w_end = _window_point(window["m2"], window["d2"], window["t2"], year_for(window["m2"]), tz)
-    if w_end <= w_start:
-        raise DataminrFormatError("digest window ends before it starts")
-    return Digest(window["watchlist"].strip(), w_start, w_end, total, alerts)
+    parsed: list[tuple[str, int, list[DigestAlert]]] = []
+    for n, (name, count_at) in enumerate(sections):
+        stop = sections[n + 1][1] - 1 if n + 1 < len(sections) else end
+        count_m = _BODY_START.match(lines[count_at])
+        if count_m is None:  # cannot happen: it matched when the section was found
+            raise DataminrFormatError(f"{name} section has no 'N new alerts' line")
+        alerts = _parse_alerts(lines[count_at + 1 : stop])
+        if int(count_m["n"]) != len(alerts):
+            raise DataminrFormatError(
+                f"{name} section says {count_m['n']} alerts but {len(alerts)} were parsed"
+            )
+        parsed.append((name, int(count_m["n"]), alerts))
+
+    # The header total counts each alert once, even one listed under two lists.
+    total_m = next((m for line in lines[:end] if (m := _TOTAL.search(line))), None)
+    unique = {a.alert_id for _, _, alerts in parsed for a in alerts}
+    if total_m and int(total_m[1]) != len(unique):
+        raise DataminrFormatError(f"digest says {total_m[1]} alerts but {len(unique)} were parsed")
+
+    any_alert = next((a for _, _, alerts in parsed for a in alerts), None)
+    digests: list[Digest] = []
+    for name, count, alerts in parsed:
+        window = windows[name]
+        tz = _zone(window["tz"])
+        ref = alerts or ([any_alert] if any_alert else [])
+        anchor = ref[0].occurred_at.astimezone(tz) if ref else dt.datetime.now(tz)
+        w_start = _window_point(
+            window["m1"], window["d1"], window["t1"],
+            _closest_year(window["m1"], window["d1"], anchor), tz,
+        )  # fmt: skip
+        w_end = _window_point(
+            window["m2"], window["d2"], window["t2"],
+            _closest_year(window["m2"], window["d2"], anchor), tz,
+        )  # fmt: skip
+        if w_end <= w_start:
+            raise DataminrFormatError(f"{name} digest window ends before it starts")
+        digests.append(Digest(name, w_start, w_end, count, alerts))
+    return digests
+
+
+def parse_digest(raw: str) -> Digest:
+    """The digest of a single-list file (a file with several lists: ``parse_digests``)."""
+    digests = parse_digests(raw)
+    if len(digests) != 1:
+        raise DataminrFormatError(f"file holds {len(digests)} lists; use parse_digests")
+    return digests[0]
 
 
 # --------------------------------------------------------------------------- storing
@@ -376,31 +438,37 @@ def inbox_dir() -> Path:
     return get_settings().raw_dir / SOURCE / "inbox"
 
 
-def _ingest_file(path: Path, run: RunContext, seen: set[str]) -> dict[str, Any]:
+def _ingest_file(path: Path, run: RunContext, seen: set[str]) -> list[dict[str, Any]]:
+    """Store one digest file. Returns one entry per list in it, each with that list's window,
+    so gaps and stalls are checked per list."""
     content = path.read_bytes()
     sha = sha256_bytes(content)
-    entry: dict[str, Any] = {"name": path.name, "sha256": sha}
+    base: dict[str, Any] = {"name": path.name, "sha256": sha}
     if sha in seen or file_already_ingested(JOB, sha):
-        entry["skipped"] = "already ingested"
-        return entry
-    digest = parse_digest(content.decode("utf-8"))
+        return [base | {"skipped": "already ingested"}]
+    digests = parse_digests(content.decode("utf-8"))
     snap = write_raw(SOURCE, run.id, path.name, content)
     run.raw_paths.append(str(snap.path))
+    entries: list[dict[str, Any]] = []
     with session_factory()() as session, session.begin():
-        inserted, dropped = upsert_alerts(
-            session, source_id(session, SOURCE), digest, str(snap.path)
-        )
+        sid = source_id(session, SOURCE)
+        for digest in digests:
+            inserted, dropped = upsert_alerts(session, sid, digest, str(snap.path))
+            run.inserted += inserted
+            entries.append(base | window_entry(digest) | {
+                "inserted": inserted, "dropped_x_protest": dropped,
+            })  # fmt: skip
     seen.add(sha)
-    run.inserted += inserted
-    entry |= {
+    return entries
+
+
+def window_entry(digest: Digest) -> dict[str, Any]:
+    return {
         "watchlist": digest.watchlist,
         "window_start": digest.window_start.isoformat(),
         "window_end": digest.window_end.isoformat(),
         "alerts": len(digest.alerts),
-        "inserted": inserted,
-        "dropped_x_protest": dropped,
     }
-    return entry
 
 
 def run_inbox(files: list[Path] | None = None, *, remove: bool | None = None) -> int:
@@ -418,7 +486,7 @@ def run_inbox(files: list[Path] | None = None, *, remove: bool | None = None) ->
         seen: set[str] = set()
         for path in paths:
             try:
-                entry = _ingest_file(path, run, seen)
+                entries = _ingest_file(path, run, seen)
             except (DataminrFormatError, UnicodeDecodeError) as exc:
                 log.error("dataminr digest %s not parsed: %s", path.name, exc)
                 failed.append(path.name)
@@ -428,7 +496,7 @@ def run_inbox(files: list[Path] | None = None, *, remove: bool | None = None) ->
                     dest.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(path), dest / path.name)
                 continue
-            run.params["files"].append(entry)
+            run.params["files"].extend(entries)
             if remove:
                 path.unlink()
         windows = [
