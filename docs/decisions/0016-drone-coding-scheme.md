@@ -1,6 +1,6 @@
 # ADR 0016: Drone (UAS) coding scheme, draft v0.2
 
-- **Status:** Proposed, 2026-11-28. Draft v0.2 for the owner's edits. It is not adopted until the owner pilots it, freezes v1 and records the decision here (see Process). No schema or prompt change follows from this draft.
+- **Status:** Proposed, 2026-11-28 (draft v0.2). **Scope reduced 2026-11-29** (PLAN.md decision 20; see "Scope for the dashboard" below): the dashboard adopts F8 (carrier evidence) and §4 (claim records) in Phase 3b. The rest of the scheme, the blind validation and the reliability plan are the owner's paper method and are not on the dashboard's roadmap.
 - **Relates to:** PLAN.md Phase 3b (IR 8 depth); owner framework `docs/framework/uxs-and-electricity-theft.md` §1 (escalation ladder, categories, PIRs); ADR 0008 (hard rules); ADR 0009 amendment 2 (rungs 6–8); ADR 0013 (person records); ADR 0006 (ACLED terms); ADR 0014 (prompt-change procedure); `docs/capstone_alignment_audit.md`.
 - **History:** v0.1 was drafted in the owner's capstone research workspace without the framework in view. v0.2 reconciles it with the framework's escalation ladder, the dashboard's existing fields and the hard rules. The changes are listed under "Changes from v0.1".
 
@@ -76,7 +76,7 @@ Kept small: one coder labels 120+ records, and every added field costs reliabili
 The first test case is the alleged Ukraine training pipeline: trace how many independent originating sources sit behind the articles that repeat it.
 
 ### 5. Process before any schema or prompt change
-Dates follow PLAN.md Phase 3b (v1 frozen by 2026-12-10, validation export by 2027-01-04, data freeze 2027-02-05; the paper is due at the end of March 2027).
+*As of 2026-11-29 this process applies only if the owner takes up the full scheme for the paper; the dashboard's Phase 3b follows "Scope for the dashboard" below and needs no frozen v1.*
 
 1. **Pilot.** *Drawn 2026-11-29: sample `pilot-20261129`, seed 336574904, 20 records (8 news, 12 ACLED), registered in `coding_samples` so validation draws exclude it; packet in `data/raw/coding/pilot-20261129/` (`python -m app.coding.pilot`).* The owner codes 20 records with this draft. They're drawn with a different random seed from the validation sample, their IDs are logged, and they are excluded from validation. Every ambiguity becomes a written rule.
 2. **Freeze v1.** Record the final scheme in this ADR, with status Accepted.
@@ -113,6 +113,28 @@ Leads from secondary reporting, to verify in primary Spanish-language reporting 
 | Oct 2026 | Seizure of 15 FPV drones and 15 spools of fiber-optic cable in Sinaloa | Texas Public Radio; Small Wars Journal |
 
 **Getting verified anchors in:** the dashboard has no manual-entry path today. A verified anchor enters either through its outlet being registered as a feed (the topic-search leads review, ADR 0010 amendment 5), or through a small owner import tool to be built in Phase 3b. That tool would take a cited record (URL, outlet, date) and push it through the normal extraction, never as a hand-typed event.
+
+## Scope for the dashboard (2026-11-29)
+The dashboard's end state is the owner's understanding of the southern border mission; the capstone is a side goal. So Phase 3b takes only what IR 8 needs:
+
+- **Adopted:** F8 carrier evidence, with the values and rule in §3 (ADR 0013 for any named facilitator), and §4 claim records. The model proposes claims, shown as reported with their source grade; the owner can dispute or delete them, and confidence stays the owner's (this settles open question 3 for the dashboard unless the owner says otherwise). F1 activity already exists.
+- **Measured instead of blind-validated:** after re-extraction the owner labels the news-derived drone records (up to 50) for strict precision in the existing labeling view, as in the Phase 2 and 3 gates.
+- **Not adopted:** F2–F7, the blind validation sample and export, the reliability plan (§6), the anchor-import tool (§7) and a data freeze. The pilot export (`pilot-20261129`) stays available; coding it is optional and its notes may refine F8's definitions.
+
+The paper may use the dashboard's records through the CSV export. If the owner wants the full scheme for the paper, it is weighed against the dashboard's roadmap first, and §5 applies.
+
+### Implementation (2026-11-29)
+- **Schema (migration 0026):** `events.uxs_carriers` and `uxs_labels.judged_carriers` (F8 values as stored: `procurement_or_components`, `foreign_training`, `veteran_or_ex_military`, `alliance_transfer`, `online_footage_or_tutorial`, `sale_regulation`), both starting empty so existing labels stay current; a `claims` table.
+- **Claims as stored:** summary, mechanism (`commercial_procurement`, `foreign_training`, `veteran_or_ex_military`, `alliance_transfer`, `online_diffusion`, `independent_development`; the capstone's H1–H5 map onto these), claim type, claimant (role or institution), cited origin, specificity, the organization if named, an evidence quote, and the source document's citation date and Admiralty grade. §4's citation chain, independent-source count and corroboration status are not stored: they are the owner's analysis across claims.
+- **Safeguards in code:** a claimant that the person guards catch as a name becomes a placeholder; evidence quotes go through the third-party and family-detail guards; summaries through the family-detail filter. These reduce the risk and do not prove its absence. The owner's dispute or deletion marks the document hand-corrected, so re-extraction keeps the decision.
+- **Prompts:** `extract-v14` (rule 11 carriers, rule 14 claims) and `uxs-v6` (carriers). ACLED verdicts from v4 and v5 stay current; only notes matching the carrier pattern are re-run, on the owner's say (`--requeue-carriers --apply`). News re-extraction is limited to drone documents (`make reextract DRONES=1`).
+- **Views:** carrier counts on the unmanned-systems page and a claims list there with dispute and delete (`/claims`); carriers in the UxS labeling view.
+
+- **Test (ADR 0014 procedure), 2026-11-29:** v13 and v14 were each run three times over a fixed set of 252 stored news documents: 120 labeled `extract-v9` documents, 99 extracted drone documents, and 40 drone documents Haiku had judged not relevant (seeded draw). Dry runs: nothing stored; 2,502 calls including retries, $1.97.
+  - Round 1: relevance held (labeled set 107 relevant in all three runs under v13, 106 plus one mixed under v14; none of the 40 became relevant). Claims over-fired: off-topic claims (migrant caravans, extortion, bank hacking), two about U.S. or Mexican government operations (hard rule 4), and two summaries naming an official and a columnist (hard rule 3). Rule 14 was narrowed to unmanned systems, barred claims about government or security-force action, and barred names in summaries.
+  - Round 2: no summary named a person; claims repeated in three of three runs are on topic (the Ukraine volunteer pipeline, Colombian specialists training operators, component procurement for fiber-optic drones, local manufacture of drone bombs). Off-topic and security-force claims remained in one run of three on a few documents, so storage drops any claim whose summary names a person, has no unmanned-system term, or mentions security forces (conservative: it also drops a few on-topic claims worded around security forces). Events per document were unchanged (266 against 266 on the 245 documents valid in every run). Relevance flips: two documents, one each way.
+  - Open: on the same 245 documents v14 recorded about 5% fewer seizures (178 against 188 per run), concentrated in law-enforcement-heavy articles (the capture of "El Chapo Isidro", an army plantation sweep). Whether that is lost recall or stricter reading is not measured.
+  - ACLED, `uxs-v6` on the 19 carrier candidates, three runs: carriers on 8 notes (mostly `online_footage_or_tutorial` for attacks filmed and posted; one note with foreign training and veterans), consistent across runs on 7. On 3 notes, all labeled correct, the other fields drifted (missions or payloads); requeueing them would make those labels stale.
 
 ## Safeguards
 - **Rule 4:** see Principles. The codebook and the prompt both say it.
