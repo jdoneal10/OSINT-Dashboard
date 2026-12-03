@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 import subprocess
 import sys
@@ -92,6 +93,30 @@ def test_runs_left_running_by_ended_processes_are_closed(session: Session) -> No
                       "this": "running", "done": "ok"}  # fmt: skip
     legacy = session.get_one(IngestRun, rows["legacy"].id)
     assert (legacy.error, legacy.finished_at is not None) == (runs.INTERRUPTED, True)
+
+
+def test_runs_from_before_the_last_boot_are_closed_even_if_their_pid_is_taken(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a power cut the old pid can belong to an unrelated process (2026-12-03)."""
+    booted = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)
+    monkeypatch.setattr(runs, "boot_time", lambda: booted)
+    taken = os.getppid()  # alive, as a reused pid would be
+    before = IngestRun(job="news-a", status="running", pid=taken,
+                       started_at=booted - dt.timedelta(hours=10))  # fmt: skip
+    after = IngestRun(job="news-b", status="running", pid=taken,
+                      started_at=booted + dt.timedelta(minutes=1))  # fmt: skip
+    session.add_all([before, after])
+    session.commit()
+    assert runs.close_orphaned_runs() == [before.id]
+    session.expire_all()
+    assert session.get_one(IngestRun, before.id).status == "error"
+    assert session.get_one(IngestRun, after.id).status == "running"
+
+
+def test_boot_time_is_in_the_past() -> None:
+    booted = runs.boot_time()
+    assert booted is None or booted < dt.datetime.now(dt.UTC)
 
 
 def test_one_failing_gdelt_feed_does_not_stop_the_others(
