@@ -108,6 +108,11 @@ GOOD = {
 
 @pytest.fixture
 def doc_id(seeded: Session, raw_dir: Path) -> int:
+    return make_doc(seeded, raw_dir)
+
+
+def make_doc(seeded: Session, raw_dir: Path) -> int:
+    """A relevant synthetic news document, with the INEGI fixtures and test feeds loaded."""
     shutil.copytree(INEGI, raw_dir / "reference" / "inegi")
     load_inegi()
     sync_sources(seeded, load_feeds(NEWS))

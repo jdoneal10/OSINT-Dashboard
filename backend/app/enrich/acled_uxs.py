@@ -5,8 +5,8 @@ behind IR 8 that ACLED holds (explosive drone attacks, drones seized or shot dow
 surveillance by criminal groups) was never recorded in the UxS fields. This pass sends the
 notes of ACLED events that mention drones or other unmanned systems to Haiku, one event per
 request, and stores the verdict on the event in the same fields news extraction fills:
-``uxs_activity``, ``uxs_platform``, ``uxs_missions``, ``uxs_payloads`` and
-``uxs_capabilities``.
+``uxs_activity``, ``uxs_platform``, ``uxs_missions``, ``uxs_payloads``,
+``uxs_capabilities`` and ``uxs_carriers``.
 
 Rules (owner framework §1, CLAUDE.md):
 
@@ -34,6 +34,10 @@ uxs-v5 adds only the capabilities (ADR 0009 amendment 2), so a uxs-v4 verdict st
 and the owner's labels on it stay valid. Only verdicts of reported use whose notes match
 ``CAPABILITY_PATTERN`` are worth running again, and only on the owner's say:
 ``--requeue-capabilities`` lists them, and with ``--apply`` queues them for the next pass.
+
+uxs-v6 adds only the diffusion carriers (ADR 0016 F8), the same way: older verdicts stay
+current, and ``--requeue-carriers [--apply]`` lists, or queues, the verdicts whose notes match
+``CARRIER_PATTERN``. Re-running every note would only risk drift in fields already labeled.
 """
 
 from __future__ import annotations
@@ -60,11 +64,12 @@ from app.enrich.llm.pricing import HAIKU
 log = logging.getLogger(__name__)
 
 STAGE = "uxs"
-# v2: separate events; v3: ACLED actors; v4: crews, drone payloads; v5: capabilities (rungs 6-8)
-PROMPT_VERSION = "uxs-v5"
-# Verdicts under these versions are current: v5 only adds capabilities, which a v4 note gets
-# by an explicit requeue (see the module docstring), not by a blanket re-run.
-CURRENT_VERSIONS = ("uxs-v4", PROMPT_VERSION)
+# v2: separate events; v3: ACLED actors; v4: crews, drone payloads; v5: capabilities (rungs 6-8);
+# v6: diffusion carriers (ADR 0016 F8)
+PROMPT_VERSION = "uxs-v6"
+# Verdicts under these versions are current: v5 and v6 only add capabilities and carriers,
+# which an older note gets by an explicit requeue (see the module docstring), not a re-run.
+CURRENT_VERSIONS = ("uxs-v4", "uxs-v5", PROMPT_VERSION)
 MAX_TOKENS = 1000
 EFFORT = "low"
 SOURCE = "acled"
@@ -85,6 +90,17 @@ CAPABILITY_PATTERN = (
     r"(\m(two|three|four|five|six|seven|eight|nine|ten|several|multiple|various|numerous"
     r"|[0-9]+)\s+([a-z-]+\s+)?drones\M|swarm|\mrelay|repeater|autonom"
     r"|artificial intelligence|\mAI\M|pre-?programm)"
+)
+
+
+# Older verdicts whose notes may report diffusion-carrier evidence: buying, importing or
+# smuggling drones or parts, workshops, training, foreign or former-military operators,
+# alliances, posted videos, and sale controls.
+CARRIER_PATTERN = (
+    r"(purchas|\mbought\M|\mbuy|acquir|import|smuggl|supplier|spool|fiber|fibre|batter"
+    r"|\mmotors?\M|component|\mparts\M|workshop|train|instruct|Colombian|Ukrain|foreign"
+    r"|mercenar|veteran|former soldier|ex-?military|ex-?soldier|deserter|allian|allied"
+    r"|video|footage|filmed|social media|online|tutorial|regulat|registr|permit)"
 )
 
 
@@ -151,6 +167,17 @@ used together in one operation, at once or in a planned sequence; not drones onl
 bought or found together); relay_or_repeater (a relay, repeater or signal extender used to \
 extend an unmanned system's range or control); autonomy (autonomous or pre-programmed \
 navigation, automatic target tracking, or AI-assisted control).
+- carriers, evidence of how the capability spread, only when the note ties it to this \
+event or to the group's drone capability, never inferred from the platform, the group or the \
+date (zero or more, usually none): procurement_or_components (drones or drone components \
+such as batteries, motors, fiber-optic spools or release mechanisms bought, imported, \
+smuggled or seized in quantity, or a named supplier or purchase channel); foreign_training \
+(training abroad or by foreign instructors); veteran_or_ex_military (former soldiers, \
+veterans or mercenaries as drone operators or trainers); alliance_transfer (drones, \
+operators or know-how passed between criminal groups or allies); \
+online_footage_or_tutorial (the group's drone use filmed and posted online, or online \
+tutorials used to learn it); sale_regulation (government controls on selling, importing or \
+registering drones or components).
 
 SECURITY FORCES. When criminal drones attack or watch police, soldiers or the National \
 Guard, record the mission (attack or surveillance_of_security_forces) and nothing more: \
@@ -198,7 +225,7 @@ def capability_candidates() -> Select[int, str, str | None]:
         .where(
             Source.slug == SOURCE,
             u.status == "done",
-            u.prompt_version != PROMPT_VERSION,
+            u.prompt_version == "uxs-v4",  # v5 and later read capabilities already
             Event.uxs_activity == "employment",
             Event.description.op("~*")(CANDIDATE_PATTERN),
             Event.description.op("~*")(CAPABILITY_PATTERN),
@@ -207,17 +234,50 @@ def capability_candidates() -> Select[int, str, str | None]:
     )
 
 
+def carrier_candidates() -> Select[int, str, str | None]:
+    """Verdicts from before uxs-v6 whose notes may report diffusion-carrier evidence.
+
+    Unlike rungs 6-8, carriers can sit on a seizure or prosecution as well as on reported use,
+    so every activity counts.
+    """
+    u = UxsClassification
+    return (
+        select(Event.id, Event.source_key, Event.uxs_activity)
+        .join(Source, Source.id == Event.source_id)
+        .join(u, u.event_id == Event.id)
+        .where(
+            Source.slug == SOURCE,
+            u.status == "done",
+            u.prompt_version != PROMPT_VERSION,
+            Event.uxs_activity.is_not(None),
+            Event.description.op("~*")(CARRIER_PATTERN),
+        )
+        .order_by(Event.event_date.desc(), Event.id)
+    )
+
+
+def requeue(
+    session: Session, query: Select[int, str, str | None], *, apply: bool
+) -> list[tuple[int, str, str | None]]:
+    """List the notes ``query`` finds; with ``apply``, queue them again.
+
+    Queuing drops the verdict's provenance row, so the next pass classifies the note under
+    the current prompt. The verdict on the event stays until the new one replaces it.
+    """
+    rows = [(r[0], r[1], r[2]) for r in session.execute(query)]
+    if apply and rows:
+        ids = [r[0] for r in rows]
+        session.execute(delete(UxsClassification).where(UxsClassification.event_id.in_(ids)))
+    return rows
+
+
 def requeue_capabilities(session: Session, *, apply: bool) -> list[tuple[int, str, str | None]]:
     """List the notes ``capability_candidates`` finds; with ``apply``, queue them again.
 
     Queuing drops the verdict's provenance row, so the next pass classifies the note under
     the current prompt. The verdict on the event stays until the new one replaces it.
     """
-    rows = [(r[0], r[1], r[2]) for r in session.execute(capability_candidates())]
-    if apply and rows:
-        ids = [r[0] for r in rows]
-        session.execute(delete(UxsClassification).where(UxsClassification.event_id.in_(ids)))
-    return rows
+    return requeue(session, capability_candidates(), apply=apply)
 
 
 def _clear(ev: Event) -> None:
@@ -225,6 +285,7 @@ def _clear(ev: Event) -> None:
     ev.uxs_missions = []
     ev.uxs_payloads = []
     ev.uxs_capabilities = []
+    ev.uxs_carriers = []
 
 
 def clear_stale(session: Session) -> int:
@@ -294,6 +355,7 @@ def store(
             ev.uxs_missions = list(dict.fromkeys(verdict.uxs.missions))
             ev.uxs_payloads = list(dict.fromkeys(verdict.uxs.payloads))
             ev.uxs_capabilities = list(dict.fromkeys(verdict.uxs.capabilities))
+            ev.uxs_carriers = list(dict.fromkeys(verdict.uxs.carriers))
         return "done"
 
 
@@ -417,12 +479,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="list older verdicts whose notes may report rungs 6-8 (ADR 0009 amendment 2)",
     )
-    parser.add_argument("--apply", action="store_true", help="with --requeue-capabilities: queue")
+    parser.add_argument(
+        "--requeue-carriers",
+        action="store_true",
+        help="list older verdicts whose notes may report diffusion carriers (ADR 0016 F8)",
+    )
+    parser.add_argument("--apply", action="store_true", help="with a --requeue option: queue")
     args = parser.parse_args(argv)
     configure_logging(get_settings().log_level)
-    if args.requeue_capabilities:
+    if args.requeue_capabilities or args.requeue_carriers:
+        query = capability_candidates() if args.requeue_capabilities else carrier_candidates()
         with session_factory()() as session, session.begin():
-            rows = requeue_capabilities(session, apply=args.apply)
+            rows = requeue(session, query, apply=args.apply)
         for _, key, activity in rows:
             print(f"{key} {activity}")
         verb = "queued for the next uxs pass" if args.apply else "would be queued (add --apply)"
@@ -442,7 +510,8 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"{ev.source_key} {status}: activity={ev.uxs_activity} "
                 f"platform={ev.uxs_platform} missions={ev.uxs_missions} "
-                f"payloads={ev.uxs_payloads} evidence={row.evidence if row else None!r}"
+                f"payloads={ev.uxs_payloads} carriers={ev.uxs_carriers} "
+                f"evidence={row.evidence if row else None!r}"
             )
     return 0
 

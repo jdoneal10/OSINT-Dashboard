@@ -7,6 +7,7 @@ refuses anything ACLED-derived). Output, all tagged with model + prompt_version 
 - ``events`` (+ ``event_documents``) with geocoded points and ACLED-compatible event types
 - ``seizures`` (+ ``seizure_documents``)
 - ``actor_events`` (perpetrator / target) for named organizations only
+- ``claims``: allegations and assessments about how drone capability spreads (never events)
 
 Hard rule 3 (ADR 0005): the schema has NO fields for individuals. Only leaders of criminal
 organizations, identified as such by the source, may be named, and only in free text
@@ -22,12 +23,12 @@ import datetime as dt
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, true
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -35,6 +36,7 @@ from app.db.models import (
     Actor,
     ActorAlias,
     Annotation,
+    Claim,
     Document,
     Event,
     GridLabel,
@@ -78,7 +80,9 @@ log = logging.getLogger(__name__)
 #     Security Cabinet daily roundups list 14-25 separate seizures and were quarantined.
 # v13: uxs.capabilities for ladder rungs 6-8: coordinated multi-UxS operations, relays or
 #     repeaters, autonomy, as the text reports them (ADR 0009 amendment 2)
-PROMPT_VERSION = "extract-v13"
+# v14: uxs.carriers (diffusion-carrier evidence) and claims about how drone capability
+#     spreads, kept apart from events (ADR 0016 F8 and §4; PLAN.md decision 20)
+PROMPT_VERSION = "extract-v14"
 # The owner's labels are on v9, and v10 differs from it only in dates. The labeling top-up
 # and `make eval` stay on v9 until the owner moves them, and `make reextract` leaves v9
 # records alone: their dates are fixed by reviewed correction, not by replacing the records.
@@ -123,6 +127,16 @@ UxsActivity = Literal[
     "training", "prosecution",
 ]  # fmt: skip
 UxsCapability = Literal["coordinated_multi_uxs", "relay_or_repeater", "autonomy"]
+UxsCarrier = Literal[
+    "procurement_or_components", "foreign_training", "veteran_or_ex_military",
+    "alliance_transfer", "online_footage_or_tutorial", "sale_regulation",
+]  # fmt: skip
+ClaimMechanism = Literal[
+    "commercial_procurement", "foreign_training", "veteran_or_ex_military", "alliance_transfer",
+    "online_diffusion", "independent_development",
+]  # fmt: skip
+ClaimType = Literal["allegation", "official_statement", "seizure_based_inference",
+                    "expert_assessment"]  # fmt: skip
 EnergyMethod = Literal[
     "meter_bypass", "illegal_line_connection", "transformer_or_feeder_tampering",
     "insider_facilitation", "unknown",
@@ -158,6 +172,12 @@ class UxsDetail(BaseModel):
         default_factory=list,
         max_length=3,
         description="Ladder rungs 6-8 the text reports; empty when it reports none",
+    )
+    carriers: list[UxsCarrier] = Field(
+        default_factory=list,
+        max_length=6,
+        description="Diffusion-carrier evidence the text ties to this event or the group's "
+        "drone capability; usually empty",
     )
 
 
@@ -298,6 +318,27 @@ class ExtractedPerson(BaseModel):
     evidence: str = Field(description="Short quote (<= 200 chars) linking the person")
 
 
+class ExtractedClaim(BaseModel):
+    summary: str = Field(
+        max_length=400, description="One English sentence paraphrasing the claim as reported"
+    )
+    mechanism: ClaimMechanism
+    claim_type: ClaimType
+    claimant: str = Field(
+        max_length=160, description="Who makes the claim: a role or institution, never a name"
+    )
+    cited_origin: str | None = Field(
+        default=None,
+        max_length=200,
+        description="The earlier source the text says the claim comes from, else null",
+    )
+    specificity: Literal["specific", "general"]
+    organization: str | None = Field(
+        default=None, description="Criminal organization the claim is about, if named"
+    )
+    evidence: str = Field(description="Short supporting quote (<= 200 chars) from the text")
+
+
 class Extraction(BaseModel):
     # Too large for the structured-output grammar; see app.enrich.llm.client.uses_tool. With
     # no grammar the model sometimes omits a nullable or list field instead of sending null or
@@ -313,8 +354,11 @@ class Extraction(BaseModel):
     seizures: list[ExtractedSeizure] = Field(default_factory=list, max_length=30)
     organizations: list[ExtractedOrganization] = Field(default_factory=list, max_length=20)
     persons: list[ExtractedPerson] = Field(default_factory=list, max_length=30)
+    claims: list[ExtractedClaim] = Field(
+        default_factory=list, max_length=10, description="Rule 14; usually empty"
+    )
 
-    @field_validator("events", "seizures", "organizations", "persons", mode="before")
+    @field_validator("events", "seizures", "organizations", "persons", "claims", mode="before")
     @classmethod
     def _list_sent_as_string(cls, value: Any) -> Any:
         return decode_list_string(value)
@@ -443,6 +487,17 @@ one operation, at once or in a planned sequence; not drones only seized, bought 
 together); relay_or_repeater (a relay, repeater or signal extender used to extend an \
 unmanned system's range or control); autonomy (autonomous or pre-programmed navigation, \
 automatic target tracking, or AI-assisted control). Usually empty.
+   - carriers, evidence of how the capability spread, only when the text ties it to this \
+event or to the group's drone capability, never inferred from the platform, the group or the \
+date (zero or more, usually none): procurement_or_components (drones or drone components \
+such as batteries, motors, fiber-optic spools or release mechanisms bought, imported, \
+smuggled or seized in quantity, or a named supplier or purchase channel); foreign_training \
+(training abroad or by foreign instructors); veteran_or_ex_military (former soldiers, \
+veterans or mercenaries as drone operators or trainers); alliance_transfer (drones, \
+operators or know-how passed between criminal groups or allies); \
+online_footage_or_tutorial (the group's drone use filmed and posted online, or online \
+tutorials or forums used to learn it); sale_regulation (government controls on selling, \
+importing or registering drones or components). An allegation also goes in claims (rule 14).
    - Police or military drones are not criminal unmanned systems: never set uxs for them.
 12. grid_interaction. Set at most one kind on an event in which the text ties criminal or \
 armed actors (a named group or cartel, organized crime, armed men, gunmen) to the electrical \
@@ -492,6 +547,43 @@ group.
    - fuel_theft: fuel theft by a criminal group (pipeline taps, huachicol, stolen fuel). Not \
 fuel smuggling or tax fraud ("huachicol fiscal", imported fuel declared as something else). \
 Fuel theft is never the theft kind.
+14. claims. List allegations and assessments the text reports about how criminal groups \
+got, learned or spread drone or other unmanned-system capability. Most articles have none: \
+leave the list empty. A claim is what someone asserts, not an incident: never turn it into \
+an event, and record it even when the article reports no event. Relevance follows rule 7 \
+(a claim about criminal drone capability in the region is in scope).
+   - Only claims about drones or other unmanned systems and their parts or munitions: how \
+a criminal group got them, learned to build or fly them, or passed the capability on. Not \
+claims about other crime, other weapons, territory, corruption or official support, \
+migration, violence in general, or how dangerous drones are. If no mechanism below fits, \
+it is not a claim.
+   - Never a claim about what governments, militaries, police or intelligence services \
+(Mexican, U.S. or other) did, can do or plan, including their drones, surveillance, \
+intelligence sharing or operations against criminal groups (rule 10). A government body \
+can be the claimant of a claim about criminal groups.
+   - summary: one English sentence that keeps the attribution by role ("A Proceso report \
+alleges that ..."). Name no one in it: not the claimant, a journalist, columnist, official, \
+analyst or researcher; only people you list in persons may be named.
+   - mechanism: commercial_procurement (buying drones or parts, supply chains, smuggling \
+or importing them), foreign_training (training abroad or by foreign instructors, including \
+fighting in foreign wars to learn), veteran_or_ex_military (former soldiers, veterans or \
+mercenaries as operators or trainers), alliance_transfer (drones, operators or know-how \
+passed between criminal groups or allies), online_diffusion (learning or spreading the \
+capability through online videos, tutorials, forums or social media), \
+independent_development (a group building, adapting or developing the capability itself: \
+workshops, local manufacture of drones or drone munitions, a group pioneering a technique).
+   - claim_type: allegation (an unverified assertion, including anonymous sources and a \
+group's own boasts), official_statement (a government body or official asserts it), \
+seizure_based_inference (a conclusion drawn from seized items), expert_assessment (an \
+analyst, academic, think tank or researcher).
+   - claimant: who makes the claim, as a role or institution only ("SSPC", "a Proceso \
+reporter", "a U.S. congressional hearing", "a security analyst"); never a person's name, \
+even an official's, a journalist's or a columnist's.
+   - cited_origin: the earlier source the text says the claim comes from (a report, \
+outlet, hearing or agency), else null.
+   - specificity: specific (it names a group, person, place or incident) or general.
+   - organization: the criminal organization the claim is about, if named, else null.
+   - Never record units, positions or capabilities of security forces in a claim (rule 10).
 
 SEIZURE RULES
 S1. Not seizures: auctions, forfeiture, return or destruction of goods seized earlier; \
@@ -762,6 +854,7 @@ def store_extraction(
             Seizure.source_id == doc.source_id, Seizure.source_key.like(prefix + "%")
         )
     )
+    session.execute(delete(Claim).where(Claim.document_id == doc.id))
     prior = persons.prior_records(session, doc.id)
     persons.clear_document(session, doc.id)  # person_events also go with the events above
     listed, renamed = _named(ex, shown_text(doc))
@@ -777,7 +870,7 @@ def store_extraction(
     doc.pipeline_status = "extracted" if ex.relevant else "filtered_out"
     if not ex.relevant:
         persons.delete_uncited(session)
-        return {"events": 0, "seizures": 0, "persons": 0}
+        return {"events": 0, "seizures": 0, "persons": 0, "claims": 0}
 
     citation = {"title": doc.title or "news article", "publisher": source.name,
                 "url": doc.source_url or ""}  # fmt: skip
@@ -809,6 +902,7 @@ def store_extraction(
             uxs_missions=list(dict.fromkeys(e.uxs.missions)) if e.uxs else [],
             uxs_payloads=list(dict.fromkeys(e.uxs.payloads)) if e.uxs else [],
             uxs_capabilities=list(dict.fromkeys(e.uxs.capabilities)) if e.uxs else [],
+            uxs_carriers=list(dict.fromkeys(e.uxs.carriers)) if e.uxs else [],
             energy_method=theft.method if theft else None,
             energy_powered=list(dict.fromkeys(theft.powered)) if theft else [],
             energy_facilitator=theft.facilitator if theft else None,
@@ -889,7 +983,131 @@ def store_extraction(
         prior=prior,
     )
     persons.delete_uncited(session)
-    return {"events": len(ex.events), "seizures": len(ex.seizures), "persons": n_persons}
+    n_claims = store_claims(
+        session, doc, source, ex.claims, listed=listed, safe=safe, actor_id=org_actor,
+        model=model, tokens=tokens,
+    )  # fmt: skip
+    return {"events": len(ex.events), "seizures": len(ex.seizures), "persons": n_persons,
+            "claims": n_claims}  # fmt: skip
+
+
+UNNAMED_CLAIMANT = "a source the text does not name by role"
+# Roles the person guard does not list but claim summaries use ("analyst Ana X", "Ana X, a
+# columnist"): a name next to one of them is a person the claim must not name (hard rule 3).
+_CLAIM_ROLE = (
+    r"(?i:columnists?|columnistas?|analysts?|analistas?|researchers?|investigador(?:a|es)?|"
+    r"academics?|académic[oa]s?|experts?|expert[oa]s?|commentators?|writers?|authors?)"
+)
+_UPWORD = r"[A-ZÁÉÍÓÚÑÜ][^\W\d_]+"
+_CLAIM_NAMED = (
+    re.compile(rf"{_CLAIM_ROLE}\s+({_UPWORD}(?:[ -]{_UPWORD})+)"),
+    re.compile(rf"({_UPWORD}(?:[ -]{_UPWORD})+),\s+(?:an?\s+|the\s+)?{_CLAIM_ROLE}"),
+)
+
+
+# Claim summaries must be about unmanned systems (rule 14) and never about friendly forces
+# (hard rule 4). The 2026-11-29 comparison found the model's off-topic and security-force
+# claims in one run of three; these drop them. Conservative: a claim that mentions security
+# forces at all is dropped, even when its subject is a criminal group.
+_CLAIM_DRONE = re.compile(
+    r"(?i)\b(?:dron(?:e|es)?s?|UAVs?|unmanned|FPV|quadcopters?|cuadric[oó]pteros?)\b"
+)
+_CLAIM_FORCES = re.compile(
+    r"(?i)\b(?:U\.?S\.?|American|Mexican|Mexico's)\s+(?:drones?|surveillance|military|army|navy|"
+    r"operations?|forces|troops|soldiers)\b|surveillance program|operations? against|\bCIA\b|"
+    r"special forces|law enforcement|security forces|\bsoldiers\b|\btroops\b|\bpolice\b|"
+    r"National Guard|Guardia Nacional"
+)
+
+
+def claim_problem(summary: str, listed: Sequence[str]) -> str | None:
+    """Why a claim may not be stored, or None (hard rules 3 and 4; rule 14's scope)."""
+    if names_someone(summary, listed):
+        return "names a person"
+    if not _CLAIM_DRONE.search(summary):
+        return "not about unmanned systems"
+    if _CLAIM_FORCES.search(summary):
+        return "mentions security forces"
+    return None
+
+
+def names_someone(text: str, listed: Sequence[str]) -> bool:
+    """True if a claim summary names a person who is not listed (official, journalist, analyst)."""
+    if person_guard.names_third_party(text, listed):
+        return True
+    allowed = [set(normalize_alias(n).split()) for n in listed]
+    for pattern in _CLAIM_NAMED:
+        for m in pattern.finditer(text):
+            named = set(normalize_alias(m.group(1)).split())
+            if not any(len(named & person) >= min(2, len(named)) for person in allowed):
+                return True
+    return False
+
+
+def claimant_role(value: str, listed: Sequence[str]) -> str:
+    """The claimant as a role or institution: a name the guards catch becomes a placeholder.
+
+    Hard rule 3: a claimant is never a person. The prompt asks for a role; this catches a
+    listed person's name or a "journalist X Y" form that slips through. It reduces the risk
+    and does not prove its absence, so the owner can dispute or delete any claim.
+    """
+    text = " ".join(value.split())
+    if not text or person_guard.names_third_party(text, ()):
+        return UNNAMED_CLAIMANT
+    if any(person_guard.in_text(name, text) for name in listed if len(name.split()) >= 2):
+        return UNNAMED_CLAIMANT
+    return text[:160]
+
+
+def store_claims(
+    session: Session,
+    doc: Document,
+    source: Source,
+    claims: list[ExtractedClaim],
+    *,
+    listed: Sequence[str],
+    safe: Callable[[str], str],
+    actor_id: Callable[[str], int | None],
+    model: str,
+    tokens: tuple[int, int],
+) -> int:
+    """Store a document's claims, cited and graded, never as events (ADR 0016 §4).
+
+    A claim that ``claim_problem`` rejects is dropped and logged, not edited: rewording it
+    could change who is said to have claimed what.
+    """
+    citation = persons.citation_for(doc, source, None, model=model, prompt_version=PROMPT_VERSION)
+    stored = 0
+    for i, c in enumerate(claims):
+        if problem := claim_problem(c.summary, listed):
+            log.warning("claim %d of document %d not stored: %s", i, doc.id, problem)
+            continue
+        stored += 1
+        session.add(
+            Claim(
+                source_key=f"doc{doc.id}:c{i}",
+                document_id=doc.id,
+                source_id=source.id,
+                source_url=doc.source_url,
+                reported_on=citation.reported_on,
+                summary=safe(c.summary),
+                mechanism=c.mechanism,
+                claim_type=c.claim_type,
+                claimant=claimant_role(c.claimant, listed),
+                cited_origin=claimant_role(c.cited_origin, listed) if c.cited_origin else None,
+                specificity=c.specificity,
+                actor_id=actor_id(c.organization) if c.organization else None,
+                evidence=person_guard.safe_quote(c.evidence, listed),
+                reliability=citation.reliability,
+                credibility=citation.credibility,
+                llm_model=model,
+                prompt_version=PROMPT_VERSION,
+                llm_input_tokens=tokens[0],
+                llm_output_tokens=tokens[1],
+            )
+        )
+    session.flush()
+    return stored
 
 
 MAX_TOKENS = 8000
@@ -1041,13 +1259,23 @@ def mark_corrected(session: Session, document_id: int, what: str) -> None:
         session.flush()
 
 
-def mark_for_reextraction() -> int:
+# Documents worth re-extracting for carriers and claims (extract-v14): title or text about
+# drones or other unmanned systems, in Spanish or English. Postgres regex, case-insensitive.
+DRONE_TEXT_PATTERN = (
+    r"(\mdron(e|es)?s?\M|\mUAVs?\M|unmanned|no tripulad|quadcopter|cuadric[oó]ptero|\mFPV\M"
+    r"|semi-?submersible|semisumergible|narco-?sub)"
+)
+
+
+def mark_for_reextraction(*, drones_only: bool = False) -> int:
     """Queue documents Haiku processed under an older prompt version (a backfill; batched).
 
     Covers documents it extracted and documents it judged not relevant. Documents whose
     records the owner has labeled (record labels, or grid or UxS labels on their events) are
     skipped: re-extraction would replace those records, and their labels must keep judging
     the version they were made on. So are documents marked by ``mark_corrected``.
+    ``drones_only`` limits the queue to documents whose title or text matches
+    ``DRONE_TEXT_PATTERN`` (the extract-v14 carrier and claim backfill).
     """
     corrected = select(Annotation.target_id).where(
         Annotation.target_table == "documents", Annotation.body.startswith(CORRECTED)
@@ -1060,8 +1288,10 @@ def mark_for_reextraction() -> int:
         UxsLabel, UxsLabel.event_id == event_documents.c.event_id
     )
     with session_factory()() as session, session.begin():
+        text = func.concat_ws("\n", Document.title, Document.original_text)
         docs = session.scalars(
             select(Document).where(
+                text.op("~*")(DRONE_TEXT_PATTERN) if drones_only else true(),
                 Document.pipeline_status.in_(("extracted", "filtered_out")),
                 Document.prompt_version.is_not(None),  # Haiku has seen it
                 Document.prompt_version.not_in((PROMPT_VERSION, LABELED_VERSION)),
@@ -1098,6 +1328,11 @@ def main(argv: list[str] | None = None) -> int:
         help=f"queue documents extracted before {LABELED_VERSION}; skips labeled and corrected",
     )
     parser.add_argument(
+        "--drones-only",
+        action="store_true",
+        help="with --reextract: only documents about drones or other unmanned systems",
+    )
+    parser.add_argument(
         "--reprioritize",
         action="store_true",
         help="recompute seizure priority from the owner's thresholds (local, free)",
@@ -1106,7 +1341,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.reprioritize:
         print(f"Updated priority on {reprioritize()} seizure(s).")
     if args.reextract:
-        print(f"Queued {mark_for_reextraction()} document(s); the pipeline batches them.")
+        n = mark_for_reextraction(drones_only=args.drones_only)
+        print(f"Queued {n} document(s); the pipeline batches them.")
     return 0
 
 

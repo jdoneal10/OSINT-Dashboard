@@ -226,6 +226,12 @@ UXS_ACTIVITIES = (
 )  # fmt: skip
 # Ladder rungs 6-8 (ADR 0009 amendment 2): capabilities a source reports, never inferred.
 UXS_CAPABILITIES = ("coordinated_multi_uxs", "relay_or_repeater", "autonomy")
+# Diffusion-carrier evidence for IR 8 PIRs 3-5 (ADR 0016 F8, adopted 2026-11-29): tagged only
+# when the source ties it to the event or to the group's drone capability.
+UXS_CARRIERS = (
+    "procurement_or_components", "foreign_training", "veteran_or_ex_military",
+    "alliance_transfer", "online_footage_or_tutorial", "sale_regulation",
+)  # fmt: skip
 ENERGY_METHODS = (
     "meter_bypass", "illegal_line_connection", "transformer_or_feeder_tampering",
     "insider_facilitation", "unknown",
@@ -268,6 +274,7 @@ class Event(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
         _check_array_in("uxs_missions", UXS_MISSIONS, "uxs_missions"),
         _check_array_in("uxs_payloads", UXS_PAYLOADS, "uxs_payloads"),
         _check_array_in("uxs_capabilities", UXS_CAPABILITIES, "uxs_capabilities"),
+        _check_array_in("uxs_carriers", UXS_CARRIERS, "uxs_carriers"),
         CheckConstraint("(uxs_activity IS NULL) = (uxs_platform IS NULL)", "uxs_complete"),
         _check_null_or_in("energy_method", ENERGY_METHODS, "energy_method"),
         _check_array_in("energy_powered", ENERGY_POWERED, "energy_powered"),
@@ -322,6 +329,10 @@ class Event(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     )
     # Ladder rungs 6-8 the source reports (extract-v13, uxs-v5; ADR 0009 amendment 2).
     uxs_capabilities: Mapped[list[str]] = mapped_column(
+        ARRAY(String(40)), default=list, server_default="{}"
+    )
+    # Diffusion-carrier evidence the source reports (extract-v14, uxs-v6; ADR 0016 F8).
+    uxs_carriers: Mapped[list[str]] = mapped_column(
         ARRAY(String(40)), default=list, server_default="{}"
     )
     # Electricity theft (extract-v7): reported cases only, never inferred sites (ADR 0009 §4).
@@ -877,6 +888,57 @@ class PatternCandidate(TimestampMixin, Base):
 # Hand-coding samples (ADR 0016): every draw is registered so that later draws exclude it.
 CODING_PURPOSES = ("pilot", "validation", "recode")
 
+# Claims about how unmanned-system capability spreads (ADR 0016 §4, adopted 2026-11-29).
+CLAIM_MECHANISMS = (
+    "commercial_procurement", "foreign_training", "veteran_or_ex_military", "alliance_transfer",
+    "online_diffusion", "independent_development",
+)  # fmt: skip
+CLAIM_TYPES = ("allegation", "official_statement", "seizure_based_inference", "expert_assessment")
+CLAIM_SPECIFICITY = ("specific", "general")
+CLAIM_STATUSES = ("reported", "disputed")
+
+
+class Claim(LLMDerivedMixin, TimestampMixin, Base):
+    """An allegation or assessment about how drone capability spreads, as one source reports it.
+
+    Never an event: a claim is what a source asserts, shown as reported with that source's
+    Admiralty grade (ADR 0016 §4). The claimant is a role or institution, never a person
+    (hard rule 3). Re-extraction replaces a document's claims; the owner's dispute or
+    deletion marks the document hand-corrected, so re-extraction leaves it alone.
+    Corroboration across documents is the owner's analysis, not stored here.
+    """
+
+    __tablename__ = "claims"
+    __table_args__ = (
+        _check_in("mechanism", CLAIM_MECHANISMS, "mechanism"),
+        _check_in("claim_type", CLAIM_TYPES, "claim_type"),
+        _check_in("specificity", CLAIM_SPECIFICITY, "specificity"),
+        _check_in("status", CLAIM_STATUSES, "status"),
+        _check_in("reliability", ("A", "B", "C", "D", "E", "F"), "reliability"),
+        CheckConstraint("credibility BETWEEN 1 AND 6", "credibility"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_key: Mapped[str] = mapped_column(String(64), unique=True)  # doc<id>:c<n>
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    source_url: Mapped[str | None] = mapped_column(Text)
+    reported_on: Mapped[dt.date] = mapped_column(Date)
+    summary: Mapped[str] = mapped_column(Text)
+    mechanism: Mapped[str] = mapped_column(String(32), index=True)
+    claim_type: Mapped[str] = mapped_column(String(32))
+    claimant: Mapped[str] = mapped_column(String(160))  # role or institution only
+    cited_origin: Mapped[str | None] = mapped_column(String(200))
+    specificity: Mapped[str] = mapped_column(String(16))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("actors.id", ondelete="SET NULL"))
+    evidence: Mapped[str | None] = mapped_column(String(300))
+    reliability: Mapped[str] = mapped_column(String(1))
+    credibility: Mapped[int] = mapped_column(SmallInteger)
+    status: Mapped[str] = mapped_column(String(16), default="reported", server_default="reported")
+    dispute_note: Mapped[str | None] = mapped_column(Text)
+
 
 class CodingSample(TimestampMixin, Base):
     """One drawn sample of records for the owner's hand-coding. ``event_ids`` are the records
@@ -1198,8 +1260,10 @@ class GridLabel(TimestampMixin, Base):
 
 
 # Items a "partly wrong" UxS label can name: the activity, the platform, or one of the
-# missions, payloads or capabilities the event carries.
-UXS_LABEL_ITEMS = ("activity", "platform", *UXS_MISSIONS, *UXS_PAYLOADS, *UXS_CAPABILITIES)
+# missions, payloads, capabilities or carriers the event carries.
+UXS_LABEL_ITEMS = (
+    "activity", "platform", *UXS_MISSIONS, *UXS_PAYLOADS, *UXS_CAPABILITIES, *UXS_CARRIERS,
+)  # fmt: skip
 
 
 class UxsLabel(TimestampMixin, Base):
@@ -1221,6 +1285,7 @@ class UxsLabel(TimestampMixin, Base):
         _check_array_in("judged_missions", UXS_MISSIONS, "judged_missions"),
         _check_array_in("judged_payloads", UXS_PAYLOADS, "judged_payloads"),
         _check_array_in("judged_capabilities", UXS_CAPABILITIES, "judged_capabilities"),
+        _check_array_in("judged_carriers", UXS_CARRIERS, "judged_carriers"),
         _check_array_in("wrong", UXS_LABEL_ITEMS, "wrong"),
         CheckConstraint("(verdict = 'partial') = (cardinality(wrong) > 0)", "partial_names_items"),
     )
@@ -1241,6 +1306,10 @@ class UxsLabel(TimestampMixin, Base):
     judged_capabilities: Mapped[list[str]] = mapped_column(
         ARRAY(String(40)), default=list, server_default="{}"
     )
+    # Labels saved before ADR 0016 F8 judged no carriers: empty, like their events.
+    judged_carriers: Mapped[list[str]] = mapped_column(
+        ARRAY(String(40)), default=list, server_default="{}"
+    )
     prompt_version: Mapped[str | None] = mapped_column(String(32))
     note: Mapped[str | None] = mapped_column(Text)
 
@@ -1252,6 +1321,7 @@ class UxsLabel(TimestampMixin, Base):
             or sorted(self.judged_missions or []) != sorted(ev.uxs_missions or [])
             or sorted(self.judged_payloads or []) != sorted(ev.uxs_payloads or [])
             or sorted(self.judged_capabilities or []) != sorted(ev.uxs_capabilities or [])
+            or sorted(self.judged_carriers or []) != sorted(ev.uxs_carriers or [])
         )
 
 

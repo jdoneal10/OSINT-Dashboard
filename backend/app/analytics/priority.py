@@ -143,6 +143,8 @@ def uxs_summary(
             out.breakdown["payload"][p] += 1
         for c in ev.uxs_capabilities or []:
             out.breakdown["capability"][c] += 1
+        for c in ev.uxs_carriers or []:
+            out.breakdown["carrier"][c] += 1
         if ev.admin1_name:
             out.states[ev.admin1_name] += 1
         rung = uxs_rung(ev.uxs_platform, ev.uxs_payloads or [], ev.uxs_capabilities or [])

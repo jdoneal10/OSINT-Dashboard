@@ -203,3 +203,23 @@ def test_labels_judge_capabilities_and_older_labels_stay_current(
     assert (lab["judged_capabilities"], lab["wrong"]) == (
         ["coordinated_multi_uxs"], ["coordinated_multi_uxs"])  # fmt: skip
     assert client.get("/uxs/review").json()["labeled"] == 1
+
+
+def test_carriers_are_judged_frozen_and_make_a_label_stale(
+    uxs: dict[str, int], client: TestClient, session: Session
+) -> None:
+    # ADR 0016 F8: a carrier is one more item a partly wrong label can name.
+    news = uxs["news"]
+    session.execute(
+        update(Event).where(Event.id == news).values(uxs_carriers=["procurement_or_components"])
+    )
+    session.commit()
+    item = next(i for i in client.get("/uxs/review").json()["items"] if i["event_id"] == news)
+    assert item["carriers"] == ["procurement_or_components"]
+    body = {"event_id": news, "verdict": "partial", "wrong": ["procurement_or_components"]}
+    lab = client.put("/uxs/labels", json=body).json()
+    assert lab["judged_carriers"] == ["procurement_or_components"]
+    session.execute(update(Event).where(Event.id == news).values(uxs_carriers=[]))
+    session.commit()
+    item = next(i for i in client.get("/uxs/review").json()["items"] if i["event_id"] == news)
+    assert item["stale"] is True

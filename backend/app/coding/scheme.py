@@ -120,7 +120,6 @@ CARRIER_RULE = (
 NOTE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("claim_noted", "Claim in the text? (yes/no)"),
     ("claim_note", "Claim summary (one sentence; claimant by role or institution)"),
-    ("minutes", "Minutes spent"),
     ("coder_notes", "Notes and ambiguities"),
 )
 
