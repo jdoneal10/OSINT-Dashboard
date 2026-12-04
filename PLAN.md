@@ -198,7 +198,7 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 - **New extraction prompt version** with the ADR 0014 procedure (three runs over a fixed document set, compared with the current prompt), then re-extraction of drone records through the Batch API, including the ACLED drone pass.
 - **News precision check:** after re-extraction, the owner labels every news-derived drone record up to 50 (about 30 exist today) in the existing labeling view, with the Phase 3 strict-precision rule. About an hour; it replaces the thin 8-record news sample behind the Phase 3 gate.
 - **Collection-gap table:** PIR → indicator → source → coverage for IR 8, as a static table in `docs/`. The UI gap view comes later, next to ADR 0015's candidates.
-- **CSV export** of drone records with their citations and the export date (about half a day). The capstone can use it as is.
+- **CSV export** of drone records with their citations and the export date (about half a day). The capstone can use it as is. **Done 2026-12-03:** `app.reports.drone_export` and the Unmanned systems page's Export CSV; news-derived records only (ACLED excluded under ADR 0006). The three Guasave records of government drone use were removed first (hard rule 4), and both drone passes now drop a security force's drone.
 
 **Schedule:**
 

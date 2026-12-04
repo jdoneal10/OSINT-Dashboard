@@ -9,6 +9,7 @@ import {
   usePriorityElectricity,
   usePriorityUxs,
 } from '../api/hooks'
+import { API_BASE } from '../api/client'
 import type { Claim, EventDetail, LadderRow, TopicSummary } from '../api/types'
 import Chart, { type ChartOption } from '../components/charts/Chart'
 import { basemapAvailable } from '../components/map/basemap'
@@ -16,6 +17,7 @@ import EventDetailCard from '../components/map/EventDetailCard'
 import OperationalMap from '../components/map/OperationalMap'
 import Panel from '../components/news/Panel'
 import { plural } from '../lib/format'
+import { toQuery } from '../lib/query'
 import {
   categoryLabel,
   PERIODS,
@@ -153,18 +155,30 @@ export default function PriorityPage() {
             <p className="text-ink-500 max-w-3xl text-xs">{meta.blurb}</p>
           </div>
           {view && (
-            <select
-              aria-label="Period"
-              value={periodKey}
-              onChange={(e) => setPeriodKey(e.target.value)}
-              className={INPUT}
-            >
-              {PERIODS.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-3">
+              {topic === 'uxs' && (
+                <a
+                  href={`${API_BASE}/priority/uxs/export.csv${toQuery(params)}`}
+                  download
+                  className="text-xs text-sky-300 hover:underline"
+                  title="News-derived drone records with citations for the selected period. ACLED events are left out (ACLED terms)."
+                >
+                  Export CSV
+                </a>
+              )}
+              <select
+                aria-label="Period"
+                value={periodKey}
+                onChange={(e) => setPeriodKey(e.target.value)}
+                className={INPUT}
+              >
+                {PERIODS.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </header>
 

@@ -263,6 +263,15 @@ describe('Priority topics', () => {
     expect(screen.getByText(/1 of these events come from ACLED/)).toBeInTheDocument()
   })
 
+  it('offers the drone-records CSV for the selected period, without ACLED', async () => {
+    renderAt('/priority/uxs')
+    const link = await screen.findByRole('link', { name: 'Export CSV' })
+    expect(link.getAttribute('href')).toMatch(
+      /^\/api\/priority\/uxs\/export\.csv\?start=\d{4}-\d{2}-\d{2}$/,
+    )
+    expect(link).toHaveAttribute('title', expect.stringContaining('ACLED events are left out'))
+  })
+
   it('lists claims as reported, with the owner able to dispute or delete them', async () => {
     const { fetchMock } = renderAt('/priority/uxs')
     expect(

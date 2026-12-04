@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,7 @@ from app.analytics.priority import (
     uxs_summary,
 )
 from app.db.session import get_session
+from app.reports import drone_export
 
 router = APIRouter(prefix="/priority", tags=["priority"])
 DB = Annotated[Session, Depends(get_session)]
@@ -106,6 +107,24 @@ def uxs(
     s = uxs_summary(session, start, end, include_out_of_aoi)
     ladder = [LadderOut(**vars(row)) for row in s.ladder]
     return UxsOut(**_topic(s), ladder=ladder)
+
+
+@router.get("/uxs/export.csv", response_class=Response)
+def uxs_export(
+    session: DB,
+    start: dt.date | None = None,
+    end: dt.date | None = None,
+    include_out_of_aoi: Annotated[bool, Query()] = False,
+) -> Response:
+    """News-derived drone records as a dated CSV with citations (ACLED excluded, ADR 0006)."""
+    now = dt.datetime.now(dt.UTC)
+    rows = drone_export.drone_rows(session, start, end, include_out_of_aoi, now)
+    name = drone_export.export_name(now.date())
+    return Response(
+        content=drone_export.to_csv(rows),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.get("/energy-theft", response_model=TopicOut)
