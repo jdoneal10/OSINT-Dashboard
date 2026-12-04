@@ -56,7 +56,7 @@ from app.core.logging import configure_logging
 from app.db.models import Event, Source, UxsClassification
 from app.db.session import session_factory
 from app.enrich.acled_notes import build_user, current_notes_hash, notes_hash, quote_found
-from app.enrich.extract import UxsDetail
+from app.enrich.extract import UxsDetail, government_drone
 from app.enrich.llm import batch as llm_batch
 from app.enrich.llm.client import BudgetPausedError, Gateway, Provenance
 from app.enrich.llm.pricing import HAIKU
@@ -348,14 +348,20 @@ def store(
             log.warning("uxs verdict for event %d quoted text not in its notes", event_id)
             return "quarantined"
         row.status = "done"
-        row.evidence = quote if verdict.uxs is not None else None
-        if verdict.uxs is not None:
-            ev.uxs_activity = verdict.uxs.activity
-            ev.uxs_platform = verdict.uxs.platform
-            ev.uxs_missions = list(dict.fromkeys(verdict.uxs.missions))
-            ev.uxs_payloads = list(dict.fromkeys(verdict.uxs.payloads))
-            ev.uxs_capabilities = list(dict.fromkeys(verdict.uxs.capabilities))
-            ev.uxs_carriers = list(dict.fromkeys(verdict.uxs.carriers))
+        uxs = verdict.uxs
+        if uxs is not None and government_drone(notes):
+            log.warning(
+                "uxs verdict for event %d dropped: security forces' drone (rule 4)", event_id
+            )
+            uxs = None
+        row.evidence = quote if uxs is not None else None
+        if uxs is not None:
+            ev.uxs_activity = uxs.activity
+            ev.uxs_platform = uxs.platform
+            ev.uxs_missions = list(dict.fromkeys(uxs.missions))
+            ev.uxs_payloads = list(dict.fromkeys(uxs.payloads))
+            ev.uxs_capabilities = list(dict.fromkeys(uxs.capabilities))
+            ev.uxs_carriers = list(dict.fromkeys(uxs.carriers))
         return "done"
 
 

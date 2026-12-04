@@ -245,3 +245,14 @@ def test_older_verdicts_stay_current_and_only_carrier_notes_requeue_on_request(
     assert session.get_one(Event, bought.id).uxs_carriers == ["procurement_or_components"]
     assert session.get_one(Event, acled["attack"]).uxs_carriers == []
     assert acled_uxs.requeue(session, acled_uxs.carrier_candidates(), apply=False) == []
+
+
+def test_a_security_forces_drone_verdict_is_dropped(
+    acled: dict[str, int], session: Session
+) -> None:
+    """Hard rule 4: the police drone in the notes never becomes a uxs record."""
+    fake = Fake(_resp(verdict(uxs=DETAIL, evidence="State police used a drone")))
+    assert acled_uxs.call_one(Gateway(fake), acled["police"]) == "done"
+    session.expire_all()
+    assert session.get_one(Event, acled["police"]).uxs_activity is None
+    assert session.get_one(UxsClassification, acled["police"]).evidence is None

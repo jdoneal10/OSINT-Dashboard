@@ -882,6 +882,11 @@ def store_extraction(
         geo = geocode(session, place=e.location.place, municipality=e.location.municipality,
                       state=e.location.state, country=e.location.country)  # fmt: skip
         kind, theft = grid_fields(e)
+        uxs = e.uxs
+        if uxs is not None and government_drone(e.description):
+            log.warning("doc %d event %d: drone fields dropped, security forces' drone (rule 4)",
+                        doc.id, i)  # fmt: skip
+            uxs = None
         ev = Event(
             source_id=doc.source_id,
             source_key=f"{prefix}e{i}",
@@ -897,12 +902,12 @@ def store_extraction(
             country_iso3=geo.country_iso3 if geo else None,
             in_aoi=in_aoi(e.location.country, e.location.state),
             border_threat=e.border_threat,
-            uxs_activity=e.uxs.activity if e.uxs else None,
-            uxs_platform=e.uxs.platform if e.uxs else None,
-            uxs_missions=list(dict.fromkeys(e.uxs.missions)) if e.uxs else [],
-            uxs_payloads=list(dict.fromkeys(e.uxs.payloads)) if e.uxs else [],
-            uxs_capabilities=list(dict.fromkeys(e.uxs.capabilities)) if e.uxs else [],
-            uxs_carriers=list(dict.fromkeys(e.uxs.carriers)) if e.uxs else [],
+            uxs_activity=uxs.activity if uxs else None,
+            uxs_platform=uxs.platform if uxs else None,
+            uxs_missions=list(dict.fromkeys(uxs.missions)) if uxs else [],
+            uxs_payloads=list(dict.fromkeys(uxs.payloads)) if uxs else [],
+            uxs_capabilities=list(dict.fromkeys(uxs.capabilities)) if uxs else [],
+            uxs_carriers=list(dict.fromkeys(uxs.carriers)) if uxs else [],
             energy_method=theft.method if theft else None,
             energy_powered=list(dict.fromkeys(theft.powered)) if theft else [],
             energy_facilitator=theft.facilitator if theft else None,
@@ -1018,6 +1023,29 @@ _CLAIM_FORCES = re.compile(
     r"special forces|law enforcement|security forces|\bsoldiers\b|\btroops\b|\bpolice\b|"
     r"National Guard|Guardia Nacional"
 )
+
+
+# Hard rule 4 (2026-12-03): the prompt already says police and military drones are never uxs,
+# but extract-v9 to v13 stored three Guasave records of the government's drones. Phrasings
+# that mean security forces used the drone; tested against all 324 stored uxs records with no
+# false match (an attack "on military officers using drones" is the group's drone, and is
+# kept). It cannot catch an event whose description never names the drone.
+_GOVERNMENT_DRONE = re.compile(
+    r"(?i)\b(?:operation|operativo|raid)\b[^;\n]{0,50}?\b(?:used|using|employed|"
+    r"with the (?:help|support) of|supported by|aided by)\b[^;\n]{0,50}?\b(?:drones?|UAVs?)\b"
+    r"|\b(?:military|army|navy|naval|police|government|U\.S\.|US|American|CBP|Border Patrol) "
+    r"(?:drones?|UAVs?)\b"
+    r"|\b(?:drones?|UAVs?) (?:of|from|operated by|belonging to) the (?:army|navy|military|police|"
+    r"authorities|government|National Guard)\b"
+    r"|\b(?:police|army|military|navy|marines|soldiers|troops|National Guard|authorities|"
+    r"federal forces|security forces)(?: \w+){0,2} (?:used|deployed|flew|operated) "
+    r"(?:(?:a|an|the|its|their|two|three|several) )?(?:\w+ )?(?:drones?|UAVs?)\b"
+)
+
+
+def government_drone(text: str | None) -> bool:
+    """True if the text says security forces, not a criminal group, used the drone."""
+    return bool(text and _GOVERNMENT_DRONE.search(text))
 
 
 def claim_problem(summary: str, listed: Sequence[str]) -> str | None:

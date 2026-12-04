@@ -195,3 +195,34 @@ def test_prompt_keeps_claims_to_drones_and_off_security_forces() -> None:
                    "Never a claim about what governments, militaries, police or intelligence",
                    "Name no one in it"):  # fmt: skip
         assert phrase in rules, phrase
+
+
+@pytest.mark.parametrize(
+    ("text", "government"),
+    [
+        ("A suspect was arrested in an operation that reportedly used drone overflights.", True),
+        ("The operation reportedly used U.S. intelligence and drones.", True),
+        ("State police used a drone to search for a missing hiker.", True),
+        ("Members of a gang attacked military officers using drones.", False),
+        ("Armed men repelled the Navy operation with drones.", False),
+        ("Soldiers seized two drones and 40 explosive devices from a camp.", False),
+    ],
+)
+def test_security_force_drone_phrasings(text: str, government: bool) -> None:
+    assert extract.government_drone(text) is government
+
+
+def test_security_forces_drone_is_never_stored_as_uxs(seeded: Session, doc_id: int) -> None:
+    """Hard rule 4 (2026-12-03): the event is kept, its drone fields are not."""
+    events = [
+        GOOD["events"][0] | {"description": "A cell leader was arrested in an operation that "
+                             "reportedly used drones to locate him.", "uxs": DRONE},
+        GOOD["events"][0] | {"description": "Gunmen attacked soldiers using explosive drones.",
+                             "uxs": DRONE},
+    ]  # fmt: skip
+    _run(_resp(_payload(events=events, claims=[])))
+    kept = {e.description: e.uxs_activity for e in seeded.scalars(select(Event))}
+    assert len(kept) == 2
+    assert kept["Gunmen attacked soldiers using explosive drones."] == "recovery_or_seizure"
+    arrest = next(d for d in kept if d.startswith("A cell leader"))
+    assert kept[arrest] is None
