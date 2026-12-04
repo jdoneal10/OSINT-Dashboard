@@ -1,7 +1,8 @@
 """News / press-release ingester driven by ``feeds.yaml`` (ADR 0004).
 
-Discovery per feed: RSS (``feedparser``), an HTML listing page (``link_pattern``), or GDELT
-DOC 2.0 queries restricted to the feed's domain. Articles land in ``documents`` with
+Discovery per feed: RSS (``feedparser``), an HTML listing page (``link_pattern``), the
+outlet's own sitemap (listed in its robots.txt), or GDELT DOC 2.0 queries restricted to the
+feed's domain. Articles land in ``documents`` with
 ``pipeline_status='new'`` for the enrichment pipeline. Each feed is its own ``ingest_runs``
 row (job ``news-<slug>``), so one failing outlet never blocks the rest.
 
@@ -21,8 +22,10 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 import feedparser
+from lxml import etree
 from lxml import html as lxml_html
 
+from app.core.outbound import OutboundBlockedError
 from app.db.models import Alert
 from app.db.session import session_factory
 from app.ingest import feeds as feed_registry
@@ -70,6 +73,24 @@ GDELT_TERMS = (
     'OR homicidios OR "Guardia Nacional" OR trafficking)'
 )
 MAX_ENTRIES_PER_RUN = 200
+# Sitemap discovery (2026-12-03): outlets without RSS publish news sitemaps, listed in their
+# robots.txt. GDELT refused about 40% of runs for these outlets, so they moved to their own
+# sitemaps. A sitemap lists everything the outlet publishes, so entries are kept only when
+# their title or URL slug carries a topic word (the GDELT terms, plus drones and violence
+# words titles use); the local relevance filter still decides after the fetch.
+SITEMAP_LOOKBACK = dt.timedelta(days=2)
+SITEMAP_MAX_CHILDREN = 5
+SITEMAP_TOPIC = re.compile(
+    r"(?i)\b(?:c[aá]rtel(?:es)?\b|carteles\b|narco|crimen organizado|delincuencia organizada|"
+    r"sicari|fentan|metanfetamin|coca[ií]na|decomis|asegura(?:n|ron|do|da|dos|das|miento)\b|"
+    r"huachicol|toma clandestina|fosas? clandestinas?|homicid|asesin|balacera|enfrentamiento|"
+    r"emboscada|guardia nacional|sedena|semar|ej[eé]rcito|traffick|tr[aá]fico|contrabando|"
+    r"drones?\b|dron\b|uav|explosiv|extorsi|secuestr|desaparecid|desaparici|cjng|chapitos|"
+    r"mayos\b|migrante|frontera)"
+)
+_SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+_NEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
+_XML = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
 # Some feeds put only a teaser in content:encoded; below this, fetch the article page instead.
 MIN_FEED_TEXT_CHARS = 800
 
@@ -111,6 +132,73 @@ def parse_rss(content: bytes) -> list[Entry]:
             )
         )
     return out
+
+
+def _iso(value: str | None) -> dt.datetime | None:
+    if not value:
+        return None
+    try:
+        when = dt.datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=dt.UTC)
+
+
+def parse_sitemap(content: bytes) -> tuple[list[tuple[str, dt.datetime | None]], list[Entry]]:
+    """A sitemap index's children (location, last modified), or a sitemap's entries.
+
+    News sitemaps give the title and publication time; plain ones only the last-modified
+    time, which then stands in for the publication time until the page is read.
+    """
+    root = etree.fromstring(content, parser=_XML)
+    if etree.QName(root).localname == "sitemapindex":
+        children = [
+            (loc.strip(), _iso(el.findtext(f"{_SM}lastmod")))
+            for el in root.iter(f"{_SM}sitemap")
+            if (loc := el.findtext(f"{_SM}loc"))
+        ]
+        return children, []
+    entries = []
+    for el in root.iter(f"{_SM}url"):
+        loc = el.findtext(f"{_SM}loc")
+        if not loc:
+            continue
+        published = _iso(el.findtext(f".//{_NEWS}publication_date")) or _iso(
+            el.findtext(f"{_SM}lastmod")
+        )
+        title = el.findtext(f".//{_NEWS}title")
+        entries.append(Entry(url=loc.strip(), title=title.strip() if title else None,
+                             published=published))  # fmt: skip
+    return [], entries
+
+
+def on_topic(entry: Entry) -> bool:
+    """A topic word in the title or the URL slug (hyphens read as spaces)."""
+    slug = urlsplit(entry.url).path.replace("-", " ").replace("_", " ")
+    return bool(SITEMAP_TOPIC.search(f"{entry.title or ''} {slug}"))
+
+
+def _own_article(url: str, domain: str) -> bool:
+    """The outlet's own host or a subdomain of it (Infodefensa's sitemap also lists its
+    sister site, which is not a registered feed)."""
+    host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    bare = domain.lower().removeprefix("www.")
+    return host == bare or host.endswith("." + bare)
+
+
+def sitemap_entries(
+    entries: list[Entry], start: dt.datetime, domain: str | None = None
+) -> list[Entry]:
+    """Entries since ``start`` (undated ones kept) that are on topic and, given ``domain``,
+    the outlet's own; newest first, once each."""
+    seen: dict[str, Entry] = {}
+    for e in entries:
+        if domain and not _own_article(e.url, domain):
+            continue
+        if (e.published is None or e.published >= start) and on_topic(e):
+            seen.setdefault(e.url, e)
+    oldest = dt.datetime.min.replace(tzinfo=dt.UTC)
+    return sorted(seen.values(), key=lambda e: e.published or oldest, reverse=True)
 
 
 # gob.mx archive listings answer with JavaScript (text/javascript): the article markup sits
@@ -291,6 +379,8 @@ def discover(
             link_query=feed.link_query,
             encoding=_declared_charset(resp.headers.get("content-type", "")),
         )
+    if feed.discovery == "sitemap":
+        return _discover_sitemap(feed, client, run)
     # gdelt: from the last successful run's end (capped), to now
     now = dt.datetime.now(dt.UTC).replace(microsecond=0)
     last = last_successful_params(f"news-{feed.slug}") or {}
@@ -399,6 +489,31 @@ def store_entry(
     return result, fetched
 
 
+def _discover_sitemap(feed: Feed, client: PoliteClient, run: RunContext) -> list[Entry]:
+    """From the last successful run's end (less an hour, capped at the lookback) to now. A
+    sitemap index is followed to its recently changed children only."""
+    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    last = last_successful_params(f"news-{feed.slug}") or {}
+    start = now - SITEMAP_LOOKBACK
+    if last.get("until"):
+        start = max(start, dt.datetime.fromisoformat(last["until"]) - dt.timedelta(hours=1))
+    run.params["until"] = now.isoformat()
+    resp = client.get(str(feed.url))
+    resp.raise_for_status()
+    run.raw_paths.append(str(write_raw(feed.slug, run.id, "sitemap.xml", resp.content).path))
+    children, entries = parse_sitemap(resp.content)
+    recent = [loc for loc, modified in children if modified is None or modified >= start]
+    for i, loc in enumerate(recent[:SITEMAP_MAX_CHILDREN]):
+        child = client.get(loc)
+        child.raise_for_status()
+        snap = write_raw(feed.slug, run.id, f"sitemap-{i + 1}.xml", child.content)
+        run.raw_paths.append(str(snap.path))
+        entries += parse_sitemap(child.content)[1]
+    kept = sitemap_entries(entries, start, feed.domain)
+    run.params |= {"sitemap_listed": len(entries), "sitemap_on_topic": len(kept)}
+    return kept
+
+
 def ingest_feed(
     feed: Feed, client: PoliteClient, gdelt_client: PoliteClient | None = None
 ) -> RunContext:
@@ -410,19 +525,29 @@ def ingest_feed(
             sid = source_id(session, feed.slug)
             have = known_keys(session, sid, [source_key(e.url) for e in entries])
         fetched = skipped = 0
+        blocked: list[str] = []
         for entry in entries:
             if source_key(entry.url) in have:
                 skipped += 1
                 continue
-            result, page = store_entry(
-                feed, sid, entry, client, run, page_dates=feed.discovery == "gdelt"
-            )
+            try:
+                result, page = store_entry(
+                    feed, sid, entry, client, run, page_dates=feed.discovery in ("gdelt", "sitemap")
+                )
+            except OutboundBlockedError as exc:
+                # One article that redirects off the allowlist (Infodefensa to its sister site,
+                # 2026-12-03) is skipped, not the whole feed. The allowlist still holds.
+                log.warning("feed %s: %s skipped: %s", feed.slug, entry.url, exc)
+                blocked.append(entry.url)
+                continue
             fetched += page
             if result.inserted:
                 run.inserted += 1
             else:
                 run.updated += 1
         run.params |= {"fetched_pages": fetched, "already_stored": skipped}
+        if blocked:
+            run.params["blocked_off_allowlist"] = blocked[:20]
     return run
 
 

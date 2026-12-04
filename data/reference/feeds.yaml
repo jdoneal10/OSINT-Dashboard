@@ -3,7 +3,8 @@
 # discovery:
 #   rss      - the outlet's RSS feed (url)
 #   listing  - an HTML listing page parsed for article links (url)
-#   gdelt    - GDELT DOC 2.0 queries filtered to this domain (no RSS available)
+#   sitemap  - the outlet's own news sitemap, listed in its robots.txt (no RSS available)
+#   gdelt    - GDELT DOC 2.0 queries filtered to this domain (no RSS or usable sitemap)
 # timezone: the newsroom's zone; its calendar day dates each report (ADR 0004 amendment 2)
 # text:
 #   full     - fetch and store the article body (trafilatura) for translation/extraction
@@ -224,7 +225,8 @@ feeds:
     country: MEX
     language: es
     timezone: America/Mexico_City
-    discovery: gdelt  # no RSS advertised
+    discovery: sitemap  # sitemap listed in robots.txt; moved off GDELT 2026-12-03 (repeated 429s)
+    url: "https://www.proceso.com.mx/sitemaps/news.xml"
     text: full
     reliability: B
     status: active
@@ -464,7 +466,8 @@ feeds:
     country: MEX
     language: es
     timezone: America/Mexico_City
-    discovery: gdelt
+    discovery: sitemap  # sitemap listed in robots.txt; moved off GDELT 2026-12-03 (repeated 429s)
+    url: "https://editorial.aristeguinoticias.com/news-sitemap.xml"
     text: full
     reliability: B
     status: active
@@ -494,7 +497,8 @@ feeds:
     country: MEX
     language: es
     timezone: America/Mexico_City
-    discovery: gdelt
+    discovery: sitemap  # sitemap listed in robots.txt; moved off GDELT 2026-12-03 (repeated 429s)
+    url: "https://lasillarota.com/sitemaps/news.xml"
     text: full
     reliability: B
     status: active
@@ -509,7 +513,8 @@ feeds:
     country: MEX
     language: es
     timezone: America/Mexico_City
-    discovery: gdelt
+    discovery: sitemap  # sitemap listed in robots.txt; moved off GDELT 2026-12-03 (repeated 429s)
+    url: "https://www.ejecentral.com.mx/sitemap-latest.xml"
     text: full
     reliability: B
     status: active
@@ -540,7 +545,8 @@ feeds:
     country: MEX
     language: es
     timezone: America/Hermosillo
-    discovery: gdelt
+    discovery: sitemap  # sitemap listed in robots.txt; moved off GDELT 2026-12-03 (repeated 429s)
+    url: "https://www.elimparcial.com/arc/outboundfeeds/sitemap-news-index-48h/"
     text: full
     reliability: B
     status: active
@@ -604,7 +610,8 @@ feeds:
     country: ESP
     language: es
     timezone: Europe/Madrid
-    discovery: gdelt
+    discovery: sitemap  # sitemap listed in robots.txt; moved off GDELT 2026-12-03 (repeated 429s)
+    url: "https://www.infodefensa.com/sitemap/lastarticles"
     text: full
     reliability: C
     status: active

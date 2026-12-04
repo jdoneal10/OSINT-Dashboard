@@ -144,3 +144,28 @@ Owner-approved ("start with rows 1 and 2 … we'll execute row three as well", 2
 - **Second topic, `uxs` (IR 8), Marginalia only.** Owner-approved the same day. Five English queries aimed at procurement, suppliers and training (IR 8 PIRs 3–5, the thinnest), with no GDELT terms: Spanish UxS news already arrives through the feeds, and GDELT already throttles this client.
 - **First runs (2026-11-28).** GDELT: the 13-phrase query was refused as too long, so terms now go out four at a time; the next run was deferred on 429s. Marginalia: the Spanish energy queries returned nothing relevant, so only English ones are kept. The English queries found the Tlaola crypto-farm coverage (4 leads) and, for UxS, analysis of cartel members learning FPV skills in Ukraine and of cartel drone use (Small Wars Journal and Defense News articles stored; GNET, ARES, War on the Rocks and The War Zone as leads). About nine in ten hits are noise, which costs review time, not money.
 - **Not changed.** No new destination beyond the Marginalia API host, which has had a `data-sources.md` row since 2026-11-13. Search results are discovery, not evidence: what is stored and graded is the outlet's article.
+
+## Amendment 6 (2026-12-03): news sitemaps for outlets without RSS
+GDELT refused about 40% of the 6-hour runs for the outlets it discovered ("429 after retries"), so their feeds kept missing runs. Six of them now read the news sitemap their robots.txt lists:
+- Proceso
+- Aristegui (served from `editorial.aristeguinoticias.com`)
+- El Imparcial
+- La Silla Rota
+- Eje Central
+- Infodefensa
+
+These are the outlets' own published discovery files. robots.txt is enforced on every request, and no host outside a registered feed's domain is contacted, so the outbound allowlist is unchanged.
+
+**How it works:**
+- A sitemap lists everything the outlet publishes. Entries are kept only if they fall in the window since the last successful run (two days at most) and carry a topic word in the title or URL slug: the GDELT terms, plus drones and the violence words headlines use. Only those articles are fetched, and the local relevance filter still decides afterwards.
+- The topic words were checked against the six live sitemaps on 2026-12-03. About 60 of roughly 540 daily articles pass. "Cartelera", "aseguradoras" and "desaparecer" are excluded.
+- Sitemap feeds run in the hourly `news-feeds` cycle. Each fetches the sitemap, at most five recently changed children of an index, and the on-topic articles.
+- The XML parser resolves no entities and makes no network calls.
+
+**Still on GDELT:**
+- OEM serves no valid sitemap.
+- Army Recognition's sitemap is a single 67,886-URL file, too heavy to fetch hourly.
+
+With two feeds plus the topic search left in the GDELT cycle, its spacing widens, which should reduce 429s further.
+
+**Not changed:** Milenio, Noroeste, Latinus and Energía Estratégica stay paused. All four publish sitemaps, so they could return the same way, but that is the owner's call.
