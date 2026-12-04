@@ -197,7 +197,7 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 - **Claim records kept apart from incidents** (ADR 0016 §4): allegations, such as foreign training pipelines, are stored as claims with their source, Admiralty grade and citation chain, shown as reported, never as events. The model proposes them; the owner can dispute or delete them. Confidence stays the owner's.
 - **New extraction prompt version** with the ADR 0014 procedure (three runs over a fixed document set, compared with the current prompt), then re-extraction of drone records through the Batch API, including the ACLED drone pass.
 - **News precision check:** after re-extraction, the owner labels every news-derived drone record up to 50 (about 30 exist today) in the existing labeling view, with the Phase 3 strict-precision rule. About an hour; it replaces the thin 8-record news sample behind the Phase 3 gate.
-- **Collection-gap table:** PIR → indicator → source → coverage for IR 8, as a static table in `docs/`. The UI gap view comes later, next to ADR 0015's candidates.
+- **Collection-gap table:** PIR → indicator → source → coverage for IR 8, as a static table in `docs/`. The UI gap view comes later, next to ADR 0015's candidates. **Done 2026-12-03:** `docs/collection-gaps-ir8.md`. PIRs 1–2 are usable for missions and payloads, PIRs 4 and 6 are thin, and PIRs 3, 5 and 7 have no records. Procurement (PIR 3) waits on Phase 4 Comtrade and an ANAM feed.
 - **CSV export** of drone records with their citations and the export date (about half a day). The capstone can use it as is. **Done 2026-12-03:** `app.reports.drone_export` and the Unmanned systems page's Export CSV; news-derived records only (ACLED excluded under ADR 0006). The three Guasave records of government drone use were removed first (hard rule 4), and both drone passes now drop a security force's drone.
 
 **Schedule:**
@@ -208,7 +208,7 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 | 2026-12-09 | Carrier tags and claims schema; new prompt; three-run comparison — **built and compared 2026-11-29** (migration 0026, `extract-v14`, `uxs-v6`; results in ADR 0016); switch waits for the owner | Claude Code |
 | 2026-12-11 | Re-extraction of drone records (Batch API) | Claude Code |
 | 2026-12-16 | News precision check | owner |
-| 2026-12-18 | Collection-gap table; CSV export; Phase 3b closes and Phase 4 starts | Claude Code |
+| 2026-12-18 | Collection-gap table; CSV export — **both done 2026-12-03**; Phase 3b closes after the owner's precision check, and Phase 4 starts | Claude Code |
 
 **Optional for the owner:** coding the 20-record pilot (about two hours). If it is coded by 2026-12-04, its notes sharpen the carrier-tag definitions; otherwise the tags use ADR 0016 v0.2 as written. The timing column in the pilot sheet can be left blank.
 
