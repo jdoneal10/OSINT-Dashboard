@@ -620,6 +620,23 @@ feeds:
     sources:
       - {title: "Aviso legal", publisher: Infodefensa, url: "https://www.infodefensa.com/estatica/aviso-legal", accessed: 2026-11-20}
 
+  - slug: infodron
+    name: Infodron
+    domain: www.infodron.es
+    country: ESP
+    language: es
+    timezone: Europe/Madrid
+    discovery: rss
+    url: "https://www.infodron.es/feed/all"
+    text: full
+    reliability: C
+    status: active
+    terms_note: >-
+      Drone trade press (Spanish), Infodefensa's sister site under the same publisher (IDS). Added for IR 8 on the owner's request (2026-12-03, ADR 0010 amendment 7). robots.txt allows our client, ClaudeBot and anthropic-ai; it blocks GPTBot and Google-Extended, as Infodefensa's does (ADR 0004 excludes only ClaudeBot and anthropic-ai blocks). The aviso legal bars unauthorized reproduction, distribution or transformation (accepted risk for private non-commercial research, ADR 0004 policy); no clause on scraping, automated access or AI. The RSS carries titles only, so article pages are fetched (about 50 items a month). Mostly global drone and counter-drone news: the local filter drops what is not about criminal use, and rule 4 keeps security-force capability out.
+    sources:
+      - {title: "Aviso legal", publisher: IDS (Infodron), url: "https://www.infodron.es/estatica/aviso-legal", accessed: 2026-12-03}
+      - {title: "robots.txt", publisher: IDS (Infodron), url: "https://www.infodron.es/robots.txt", accessed: 2026-12-03}
+
   - slug: defensacom
     name: Defensa.com
     domain: www.defensa.com

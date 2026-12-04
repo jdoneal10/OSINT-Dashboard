@@ -169,3 +169,12 @@ These are the outlets' own published discovery files. robots.txt is enforced on 
 With two feeds plus the topic search left in the GDELT cycle, its spacing widens, which should reduce 429s further.
 
 **Not changed:** Milenio, Noroeste, Latinus and Energía Estratégica stay paused. All four publish sitemaps, so they could return the same way, but that is the owner's call.
+
+## Amendment 7 (2026-12-03): Infodron for IR 8
+The owner asked to add Infodron (`www.infodron.es`), Infodefensa's drone-focused sister site. It surfaced when Infodefensa's sitemap linked to it.
+- **Vetting:**
+  - robots.txt allows our client, ClaudeBot and anthropic-ai. It blocks GPTBot and Google-Extended, the same as Infodefensa, which was admitted on 2026-11-20. ADR 0004's exclusion covers blocks on ClaudeBot or anthropic-ai, because those decline Claude processing.
+  - The aviso legal bars unauthorized reproduction, distribution or transformation, which is handled under the ADR 0004 private-research policy. It has no clause on scraping, automated access or AI.
+- **Access:** the RSS feed `/feed/all` (titles only, so article pages are fetched) runs in the hourly cycle. Reliability C, as for the other drone trade press.
+- **Expected yield:** low, about 50 items a month, mostly global drone and counter-drone news. It adds diffusion context for PIRs 2 and 7 (platforms, tactics and supply moving from other theaters). The local filter drops what isn't about criminal use, and hard rule 4 keeps security-force capability out.
+- **Outbound:** a new host, so `data-sources.md` has its row first. The allowlist picks it up from the active feed.
