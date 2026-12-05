@@ -178,3 +178,13 @@ The owner asked to add Infodron (`www.infodron.es`), Infodefensa's drone-focused
 - **Access:** the RSS feed `/feed/all` (titles only, so article pages are fetched) runs in the hourly cycle. Reliability C, as for the other drone trade press.
 - **Expected yield:** low, about 50 items a month, mostly global drone and counter-drone news. It adds diffusion context for PIRs 2 and 7 (platforms, tactics and supply moving from other theaters). The local filter drops what isn't about criminal use, and hard rule 4 keeps security-force capability out.
 - **Outbound:** a new host, so `data-sources.md` has its row first. The allowlist picks it up from the active feed.
+
+## Amendment 8 (2026-12-04): Milenio and Noroeste back through their sitemaps
+The owner asked to bring back Milenio and Noroeste, both paused on 2026-11-24 because GDELT indexes none of their articles.
+- **Discovery:** both now read the news sitemap their robots.txt lists. For Milenio that's the Google News index (two current files). For Noroeste it's `sitemapforgoogle.xml`.
+- **How it runs:** the same method as amendment 6. Entries since the last success, a topic word in the title or slug, the outlet's own host only, in the hourly cycle.
+- **Robots:** rechecked 2026-12-04. Both allow our client, ClaudeBot and anthropic-ai.
+- **Terms:** unchanged from the original vetting. Milenio stays under the ADR 0004 accepted-risk policy. Noroeste is personal, non-commercial use, handled like Ríodoce.
+- **First runs:** two-day lookback. Milenio stored 85 articles (about 470 published a day, 33 on topic). Noroeste stored 33 (about 117 a day, 21 on topic: Mazatlán violence, an explosive attack on a bar, extortion). Full text came through for both, averaging about 2,900 characters.
+- **Coverage:** Noroeste adds a second Sinaloa newsroom alongside Línea Directa.
+- **Still paused:** Latinus and Energía Estratégica.

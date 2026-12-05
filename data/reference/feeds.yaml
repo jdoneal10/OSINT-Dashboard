@@ -243,10 +243,11 @@ feeds:
     country: MEX
     language: es
     timezone: America/Mexico_City
-    discovery: gdelt  # no RSS advertised
+    discovery: sitemap  # Google News sitemap listed in robots.txt; reactivated 2026-12-04 (GDELT had none of its articles)
+    url: "https://www.milenio.com/sitemap/sitemap-google-news-index.xml"
     text: full
     reliability: B
-    status: paused  # GDELT returned no articles from this domain, even with no search terms (checked 2026-11-24)
+    status: active
     terms_note: >-
       Aviso legal prohibits copying even non-commercially without written permission and
       limits use to the site's own means. Processed under the owner's accepted-risk policy
@@ -325,12 +326,13 @@ feeds:
     country: MEX
     language: es
     timezone: America/Mazatlan
-    discovery: gdelt  # no RSS found 2026-11-20
+    discovery: sitemap  # news sitemap listed in robots.txt; reactivated 2026-12-04 (GDELT had none of its articles)
+    url: "https://www.noroeste.com.mx/sitemapforgoogle.xml"
     text: full
     reliability: B
-    status: paused  # GDELT returned no articles from this domain, even with no search terms (checked 2026-11-24)
+    status: active
     terms_note: >-
-      Sinaloa regional press. robots.txt allows our client and AI agents. Terms: content is for personal, non-commercial use (same handling as Ríodoce). No RSS found, so GDELT discovery.
+      Sinaloa regional press. robots.txt allows our client and AI agents (rechecked 2026-12-04). Terms: content is for personal, non-commercial use (same handling as Ríodoce). No RSS; the news sitemap in robots.txt is the discovery path (ADR 0010 amendment 8).
     sources:
       - {title: "Términos", publisher: Editorial Noroeste, url: "https://www.noroeste.com.mx/terminos", accessed: 2026-11-20}
 

@@ -42,7 +42,7 @@ The PIRs and indicators are owner judgment (CLAUDE.md rule 2). The counts are da
   - Event-level ACLED ends 2025-11-08 for drone events, so the last year rests on news-derived records, PiX and Dataminr.
   - The weekly aggregates cover 2026, but "Air/drone strike" catches only about 30% of drone events.
 - **Media silence:** Tamaulipas and Coahuila report almost nothing (ACLED shows 5–15 fatalities a quarter in Tamaulipas). Silence is not calm.
-- **Sinaloa weighting:** Sinaloa is over-represented through one local outlet (Línea Directa), while Michoacán leads the drone record.
+- **Sinaloa weighting:** Sinaloa is over-represented through one local outlet (Línea Directa), while Michoacán leads the drone record. Noroeste (Mazatlán), back since 2026-12-04, adds a second Sinaloa newsroom.
 - **Stalled feeds:**
   - The national and regional feeds Proceso, Aristegui, El Imparcial (Sonora), Milenio and OEM keep missing runs; El Imparcial is the main Sonora outlet.
   - GDELT returns rate-limit errors (429), which the lookback partly covers.
