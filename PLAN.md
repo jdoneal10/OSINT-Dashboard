@@ -223,9 +223,15 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 - Comtrade ingester; seizure extraction from SEMAR/FGR/ANAM/Guardia Nacional reporting
 - Strategic-competition context layer: ports, logistics and drone-supply sites joined to route and UxS views (ADR 0011)
 - Corridor graph (`nodes`/`edges`); route-shift detection on share-of-flow with change-point methods
+- **TCO-side route indicators (decision 21).** Route shifts are measured only from what TCOs do, never from where security forces are. Each indicator is a series per corridor node or port, for the change-point detection above:
+  - **Share of flow:** each crossing's, port's and corridor node's share of CBP encounters and seizures by drug (the fentanyl shift toward San Diego is one), and of news-reported seizures. Seizures are counted once each (ADR 0017), located at the source's precision.
+  - **Methods:** reported smuggling methods by corridor over time, such as tunnels, maritime and semi-submersible routes, drone deliveries and cargo concealment (produce, buses, tractor-trailers).
+  - **TCO action against security forces,** as threat activity: attacks, blockades and drone strikes by target category and location at the source's precision. Never the units, positions or response (hard rule 4).
+  - **Displacement pairs:** when one node's share falls, which neighbors' shares rise in the same window, so a decline is read as possible displacement rather than success (CLAUDE.md analytic standards).
+  - **Out of scope (hard rule 4):** checkpoints, bases, patrols and deployments of U.S. or partner forces, and any series that infers them. The dashboard shows that a route shifted and where flow went. Why it shifted, including enforcement, stays the owner's analysis outside the dashboard.
 - Precursor panel and route view, with caveats shown in the UI
 
-**Exit criteria:** IR 4 and IR 5 answerable from the dashboard with documented confidence and caveats.
+**Exit criteria:** IR 4 and IR 5 answerable from the dashboard with documented confidence and caveats; route shifts shown from TCO-side indicators only.
 
 ### Phase 5 — Central America + analysis and alerts (2–3 weeks)
 - AOI expands to Central America and maritime approaches; USCG/JIATF-South interdictions
@@ -276,3 +282,4 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 | 18 | Capstone deadline moved to the end of March 2027: Phase 3b runs to a data freeze on 2027-02-05 with a dated schedule; ADR 0015 layer 3, the collection-matrix UI and Phase 4 wait until after the freeze | 2026-11-29 |
 | 19 | Phase 3 gate passed with caveats: IR 9 theft cases a collection gap, IR 8 PIRs 3–5 carried into Phase 3b, news-extraction precision to be measured by Phase 3b's blind validation | 2026-11-29 |
 | 20 | Phase 3b slimmed to what the dashboard needs: carrier tags, claim records, a news precision check, a collection-gap table and a CSV export, closing about 2026-12-18; Phase 4 follows. The capstone's paper-grade method (ADR 0016's full scheme, blind validation, agreement statistics, data freeze) leaves the roadmap. Supersedes decision 18's schedule and the blind-validation part of decision 19 | 2026-11-29 |
+| 21 | Phase 4 route-shift work uses TCO-side indicators only: share of flow per corridor node and port (CBP, deduplicated seizures), reported smuggling methods, TCO action against security forces as threat activity, and displacement pairs. Checkpoints and other law-enforcement or military infrastructure, and their changes, are not tracked (hard rule 4); the reasons for a shift stay the owner's analysis | 2026-12-04 |
