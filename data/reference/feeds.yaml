@@ -699,14 +699,113 @@ feeds:
     url: https://www.defensenews.com/feed/
     text: full
     reliability: B
-    status: active
+    status: paused  # terms prohibit scraping and data mining (read 2026-12-04); needs the publisher's written permission
     terms_note: >-
       Defense press. robots.txt allows our client and AI agents (2026-11-20). The terms-of-use
       page renders only with JavaScript, so it was not machine-read; the owner authorized this
-      use of Defense News on 2026-11-20. Rule 4: security-force capability reporting is never
-      recorded.
+      use of Defense News on 2026-11-20. Paused 2026-12-04: the server-rendered terms
+      (/m/terms-of-services/, Sightline Media Group, shared with C4ISRNET) list "scraping, data
+      mining" among prohibited activities, so hard rule 5 applies until the publisher gives
+      written permission (as DroneLife did, ADR 0010 amendment 2). The 81 stored articles are
+      kept. Rule 4: security-force capability reporting is never recorded.
     sources:
       - {title: "Terms of use", publisher: Defense News, url: "https://www.defensenews.com/terms-of-use/", accessed: 2026-11-20}
+      - {title: "Terms of Services (server-rendered)", publisher: Sightline Media Group, url: "https://www.defensenews.com/m/terms-of-services/", accessed: 2026-12-04}
+
+  # ------------------------------------------------------------------ search-lead batch (ADR 0010 amendment 10)
+  # Sites topic search found (amendment 5); the owner chose them on 2026-12-04 after vetting.
+  # robots.txt (our client, ClaudeBot, anthropic-ai) and terms checked 2026-12-04.
+
+  - slug: mexiconewsdaily
+    name: Mexico News Daily
+    domain: mexiconewsdaily.com
+    country: MEX
+    language: en
+    timezone: America/Mexico_City
+    discovery: rss
+    url: https://mexiconewsdaily.com/feed/
+    text: full
+    reliability: B
+    status: active
+    terms_note: >-
+      English-language Mexico daily (about 5 items a day; IR 9 electricity-theft and CFE coverage). robots.txt allows our client, ClaudeBot and anthropic-ai (2026-12-04). No terms page found; the site links only a privacy policy (2026-12-04).
+    sources:
+      - {title: "Mexico News Daily RSS", publisher: Mexico News Daily, url: "https://mexiconewsdaily.com/feed/", accessed: 2026-12-04}
+      - {title: "Privacy policy", publisher: Mexico News Daily, url: "https://mexiconewsdaily.com/mexico-news-daily-privacy-policy/", accessed: 2026-12-04}
+
+  - slug: cronkitenews
+    name: Cronkite News (Arizona PBS)
+    domain: cronkitenews.azpbs.org
+    country: USA
+    language: en
+    timezone: America/Phoenix
+    discovery: rss
+    url: https://cronkitenews.azpbs.org/feed/
+    text: full
+    reliability: B
+    status: active
+    terms_note: >-
+      Arizona public-media newsroom (ASU); occasional border and cartel reporting, about 2 items a day. robots.txt allows our client, ClaudeBot and anthropic-ai (2026-12-04). Content is published under CC BY-SA 3.0 (footer licence link), which permits reuse with attribution.
+    sources:
+      - {title: "Cronkite News RSS", publisher: Cronkite News, url: "https://cronkitenews.azpbs.org/feed/", accessed: 2026-12-04}
+      - {title: "CC BY-SA 3.0 (footer licence)", publisher: Creative Commons, url: "https://creativecommons.org/licenses/by-sa/3.0/", accessed: 2026-12-04}
+
+  - slug: gnet
+    name: GNET (Global Network on Extremism and Technology)
+    domain: gnet-research.org
+    country: GBR
+    language: en
+    timezone: Europe/London
+    discovery: rss
+    url: https://gnet-research.org/feed/
+    text: full
+    reliability: B
+    status: active
+    terms_note: >-
+      Research insights on extremism and technology; occasional cartel drone-warfare analysis ("From Kyiv to Culiacán"), about 3 items a week, useful for IR 8 claims (PIRs 3-5). robots.txt allows our client, ClaudeBot and anthropic-ai (2026-12-04). No terms page found (2026-12-04).
+    sources:
+      - {title: "GNET RSS", publisher: GNET, url: "https://gnet-research.org/feed/", accessed: 2026-12-04}
+
+  - slug: covertshores
+    name: Covert Shores (H I Sutton)
+    domain: www.hisutton.com
+    country: GBR
+    language: en
+    timezone: Europe/London
+    discovery: rss
+    url: https://www.hisutton.com/feed.xml
+    text: full
+    reliability: C
+    status: active
+    terms_note: >-
+      Independent naval analysis (one analyst): narco-submarines and uncrewed semi-submersibles (IR 8 USVs, IR 5 maritime routes), about 1 item a week, mostly global naval drones. No robots.txt (no restriction) and no terms page (2026-12-04). Reliability C: single-author open-source analysis.
+    sources:
+      - {title: "Covert Shores feed", publisher: H I Sutton, url: "https://www.hisutton.com/feed.xml", accessed: 2026-12-04}
+
+  - slug: everycrsreport
+    name: EveryCRSReport (Congressional Research Service reports)
+    domain: www.everycrsreport.com
+    country: USA
+    language: en
+    timezone: America/New_York
+    discovery: rss
+    url: https://www.everycrsreport.com/rss.xml
+    text: full
+    reliability: B
+    status: active
+    terms_note: >-
+      Third-party archive of CRS reports (U.S. government works, public domain); about 8 reports a day, few on Mexico or cartels. No robots.txt and no terms restricting use (2026-12-04). CRS's own site (congress.gov) blocks ClaudeBot and anthropic-ai and stays excluded; the owner chose this mirror on 2026-12-04 knowing that (ADR 0010 amendment 10).
+    sources:
+      - {title: "EveryCRSReport RSS", publisher: EveryCRSReport, url: "https://www.everycrsreport.com/rss.xml", accessed: 2026-12-04}
+      - {title: "About", publisher: EveryCRSReport, url: "https://www.everycrsreport.com/about.html", accessed: 2026-12-04}
+
+# Search-lead exclusions (2026-12-04, ADR 0010 amendment 10):
+# - warontherocks.com, www.latimes.com: robots.txt disallows ClaudeBot (War on the Rocks also
+#   anthropic-ai).
+# - armamentresearch.com (ARES): Cloudflare answers 403 to every automated request.
+# - dronexl.co: terms bar harvesting content "to train or feed artificial intelligence models"
+#   without written permission (owner asking, 2026-12-04).
+# - www.c4isrnet.com: terms prohibit "scraping, data mining" (Sightline Media; owner asking).
 
 # Phase 3 batch 2 exclusions (2026-11-20):
 # - www.jornada.com.mx, www.expreso.com.mx (also ai-train=no), energiahoy.com,

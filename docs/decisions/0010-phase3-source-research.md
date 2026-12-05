@@ -203,3 +203,26 @@ The owner asked to bring back the last two paused GDELT outlets.
 - **Coverage:** its front page is renewable-energy and auction news from across Latin America, with little on electricity theft, so IR 9 loses little.
 
 **What would bring it back:** an HTML listing of the Spanish front page, which fetches every new note with no topic filter. That's about 20–40 pages a day for very few relevant items. It's the owner's call.
+
+## Amendment 10 (2026-12-04): topic-search leads reviewed; Defense News paused
+The owner reviewed the 188 waiting topic-search leads (amendment 5), from 140 sites.
+- **Dismissed:** 128 sites, as noise, one-off documents, unreliable or propaganda outlets, crypto aggregators, and twz.com (excluded 2026-11-20). Future hits on them are filed as dismissed automatically.
+
+**Vetted:** 12 sites, for robots.txt (our client, ClaudeBot, anthropic-ai), terms, feed and volume.
+- **Registered (RSS, hourly):**
+  - Mexico News Daily: B, about 5 a day, IR 9 coverage.
+  - Cronkite News: B, published under CC BY-SA 3.0.
+  - GNET: B, occasional cartel drone-warfare analysis.
+  - Covert Shores: C, single-analyst naval analysis including narco-submarines.
+  - EveryCRSReport: B, public-domain CRS reports. congress.gov itself blocks ClaudeBot and anthropic-ai and stays excluded; the owner chose the mirror knowing that.
+- **Not registered, left as leads:** CSIS (no RSS or sitemap, rare Mexico content; read by hand) and Public Safety Canada's listed terrorist entities (a designations source with no feed; it needs its own ADR and importer).
+- **Excluded:**
+  - War on the Rocks and the LA Times: robots.txt blocks ClaudeBot.
+  - ARES: Cloudflare answers 403 to automated requests.
+  - DroneXL: its terms bar harvesting content to "train or feed artificial intelligence models" without written permission.
+  - C4ISRNET: its terms prohibit "scraping, data mining".
+  - The owner is asking DroneXL and C4ISRNET for written permission. Either would be recorded here, as DroneLife's was (amendment 2).
+
+**Defense News paused.** It was registered on 2026-11-20 on the owner's authorization because its terms page rendered only with JavaScript.
+- The server-rendered terms (`/m/terms-of-services/`) are Sightline Media Group's, shared with C4ISRNET. They list "scraping, data mining" among prohibited activities.
+- Hard rule 5 applies, so the feed is paused until the publisher gives written permission. The 81 stored articles are kept.
