@@ -188,3 +188,18 @@ The owner asked to bring back Milenio and Noroeste, both paused on 2026-11-24 be
 - **First runs:** two-day lookback. Milenio stored 85 articles (about 470 published a day, 33 on topic). Noroeste stored 33 (about 117 a day, 21 on topic: Mazatlán violence, an explosive attack on a bar, extortion). Full text came through for both, averaging about 2,900 characters.
 - **Coverage:** Noroeste adds a second Sinaloa newsroom alongside Línea Directa.
 - **Still paused:** Latinus and Energía Estratégica.
+
+## Amendment 9 (2026-12-04): Latinus back; Energía Estratégica stays paused
+The owner asked to bring back the last two paused GDELT outlets.
+
+**Latinus:**
+- Reactivated through `latinus.us/sitemaps/news.xml`, the news file in the sitemap index its robots.txt lists, using the amendment 6 method.
+- Robots rechecked 2026-12-04: our client, ClaudeBot and anthropic-ai are allowed. No terms page.
+- The first run stored 26 articles with full text (about 85 published a day, about 13 on topic).
+
+**Energía Estratégica stays paused.** Neither discovery method works:
+- **Sitemaps:** five files of about 6 MB each, 30,000 URLs in all. Each article is listed three times (Spanish, English, Portuguese), and the last-modified dates are rewritten in bulk, so thousands of entries look new every day. Fetching about 30 MB an hour would be impolite, and the dates can't bound a window.
+- **Other paths:** no RSS (`/feed` redirects to a 404), and no Mexico section page.
+- **Coverage:** its front page is renewable-energy and auction news from across Latin America, with little on electricity theft, so IR 9 loses little.
+
+**What would bring it back:** an HTML listing of the Spanish front page, which fetches every new note with no topic filter. That's about 20–40 pages a day for very few relevant items. It's the owner's call.

@@ -484,12 +484,13 @@ feeds:
     country: MEX
     language: es
     timezone: America/Mexico_City
-    discovery: gdelt
+    discovery: sitemap  # news sitemap listed in robots.txt; reactivated 2026-12-04 (GDELT had none of its articles)
+    url: "https://latinus.us/sitemaps/news.xml"
     text: full
     reliability: B
-    status: paused  # GDELT returned no articles from this domain, even with no search terms (checked 2026-11-24)
+    status: active
     terms_note: >-
-      Investigative national press. No RSS found; GDELT discovery. robots.txt allows our client and AI agents (2026-11-20). No terms page found (2026-11-20).
+      Investigative national press. No RSS; the news sitemap in robots.txt is the discovery path (ADR 0010 amendment 9). robots.txt allows our client, ClaudeBot and anthropic-ai (rechecked 2026-12-04). No terms page found (2026-11-20).
     sources:
       - {title: "Latinus", publisher: Latinus, url: "https://latinus.us", accessed: 2026-11-20}
 
