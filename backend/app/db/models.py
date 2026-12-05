@@ -554,6 +554,32 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     )
 
 
+# Infrastructure categories as the PiX compilation names them (ADR 0018). Security-force
+# positions never enter the table (hard rule 4): see app.ingest.infrastructure.
+class InfrastructureSite(ProvenanceMixin, TimestampMixin, Base):
+    """A mapped infrastructure point (substation, pipeline, refinery, port, dam...), cited to
+    its origin (OpenStreetMap or NGA GeoNames). Context for correlation, never a finding."""
+
+    __tablename__ = "infrastructure"
+    __table_args__ = (
+        *provenance_table_args("infrastructure"),
+        _gist("infrastructure", "geom"),
+        Index("ix_infrastructure_category_major", "category", "major"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(512))
+    alt_name: Mapped[str | None] = mapped_column(String(512))
+    feature: Mapped[str] = mapped_column(String(128))
+    subtype: Mapped[str] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(64))
+    # Shown when zoomed out: substations, plants, refineries, pipelines, ports, dams...
+    major: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    geom: Mapped[WKBElement] = mapped_column(POINT())
+    origin: Mapped[str] = mapped_column(String(64))  # "OpenStreetMap" | "NGA GeoNames"
+    origin_updated: Mapped[dt.date | None] = mapped_column(Date)
+
+
 seizure_documents = Table(
     "seizure_documents",
     Base.metadata,
