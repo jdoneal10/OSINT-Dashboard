@@ -828,3 +828,33 @@ export interface SavedPng {
   path: string
   bytes: number
 }
+
+/** Infrastructure layer (``/reference/infrastructure``; ADR 0018). */
+export interface InfrastructureProps {
+  id: number
+  name: string | null
+  feature: string
+  subtype: string
+  category: string
+  major: boolean
+  origin: string
+  source_url: string | null
+}
+
+export interface InfrastructureCollection {
+  type: 'FeatureCollection'
+  features: {
+    type: 'Feature'
+    id: string
+    geometry: GeoJSON.Point
+    properties: InfrastructureProps
+  }[]
+  truncated: boolean
+  attribution: string
+}
+
+export interface InfrastructureCategory {
+  category: string
+  sites: number
+  major: number
+}

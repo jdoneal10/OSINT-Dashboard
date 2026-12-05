@@ -36,6 +36,8 @@ import type {
   PersonPage,
   PersonSummary,
   ReferenceCollection,
+  InfrastructureCategory,
+  InfrastructureCollection,
   SavedPng,
   Snapshot,
   SnapshotSummary,
@@ -115,6 +117,10 @@ export const api = {
   disputeClaim: (id: number, body: { disputed: boolean; note?: string | null }) =>
     sendJson<Claim>('PUT', `/claims/${id}/dispute`, body),
   deleteClaim: (id: number) => sendJson<undefined>('DELETE', `/claims/${id}`),
+  infrastructure: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<InfrastructureCollection>(`/reference/infrastructure${toQuery(params)}`, init),
+  infrastructureCategories: (init?: RequestInit) =>
+    getJson<InfrastructureCategory[]>('/reference/infrastructure/categories', init),
   snapshots: (init?: RequestInit) => getJson<SnapshotSummary[]>('/snapshots', init),
   snapshot: (name: string, init?: RequestInit) =>
     getJson<Snapshot>(`/snapshots/${encodeURIComponent(name)}`, init),

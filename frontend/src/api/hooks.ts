@@ -353,3 +353,20 @@ export function useSaveSnapshotPng(name: string) {
     onSuccess: () => client.invalidateQueries({ queryKey: ['snapshots'] }),
   })
 }
+
+export const useInfrastructure = (params: Record<string, unknown>, enabled: boolean) =>
+  useQuery({
+    queryKey: ['infrastructure', params],
+    queryFn: ({ signal }) => api.infrastructure(params, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60 * 1000,
+  })
+
+export const useInfrastructureCategories = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['infrastructure-categories'],
+    queryFn: ({ signal }) => api.infrastructureCategories({ signal }),
+    enabled,
+    staleTime: Infinity,
+  })

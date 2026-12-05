@@ -8,6 +8,8 @@ import {
   useEventPoints,
   useEventTypes,
   useEventsMeta,
+  useInfrastructure,
+  useInfrastructureCategories,
   useMunicipalities,
   useNodes,
 } from '../api/hooks'
@@ -18,10 +20,12 @@ import AcledLegend from '../components/map/AcledLegend'
 import { basemapAvailable } from '../components/map/basemap'
 import EventDetailCard from '../components/map/EventDetailCard'
 import EventFilters from '../components/map/EventFilters'
+import InfrastructureControls from '../components/map/InfrastructureControls'
 import OperationalMap, {
   type CrimeLayer,
   type EventMode,
   type LayerVisibility,
+  type MapView,
   type StateLayer,
 } from '../components/map/OperationalMap'
 import { useDebounced } from '../hooks/useDebounced'
@@ -35,6 +39,7 @@ import {
   type EventFilterState,
 } from '../lib/eventFilters'
 import { localDate } from '../lib/dates'
+import { INFRA_DEFAULT_CATEGORIES } from '../lib/infrastructure'
 import { toMonth } from '../lib/months'
 
 const FALLBACK_BOUNDS: [string, string] = ['2018-01', toMonth(new Date().toISOString())]
@@ -51,7 +56,26 @@ export default function MapPage() {
     events: true,
     crime: false,
     acledStates: false,
+    infrastructure: false,
   })
+  const [view, setView] = useState<MapView | null>(null)
+  const [infraCats, setInfraCats] = useState<string[]>(INFRA_DEFAULT_CATEGORIES)
+  const settled = useDebounced(view, 300)
+  const infraParams = useMemo(
+    () =>
+      settled
+        ? {
+            bbox: settled.bbox.map((v) => v.toFixed(3)).join(','),
+            zoom: Math.floor(settled.zoom),
+            category: infraCats,
+            limit: 15000,
+          }
+        : {},
+    [settled, infraCats],
+  )
+  const infraOn = visibility.infrastructure ?? false
+  const infra = useInfrastructure(infraParams, infraOn && settled !== null && infraCats.length > 0)
+  const infraCategories = useInfrastructureCategories(infraOn)
   const [mode, setMode] = useState<EventMode>('heat')
   const [selected, setSelected] = useState<number | null>(null)
 
@@ -173,6 +197,18 @@ export default function MapPage() {
             </p>
           )
         }
+        infrastructureControls={
+          <InfrastructureControls
+            categories={infraCategories.data ?? []}
+            selected={infraCats}
+            onChange={setInfraCats}
+            zoom={settled?.zoom ?? null}
+            shown={infraCats.length === 0 ? 0 : (infra.data?.features.length ?? null)}
+            truncated={infra.data?.truncated ?? false}
+            loading={infra.isFetching}
+            error={infra.error?.message ?? infraCategories.error?.message ?? null}
+          />
+        }
         acledStateControls={
           weeklyMeta && stateActive && stateStart && stateEnd ? (
             <AcledStateControls
@@ -220,6 +256,8 @@ export default function MapPage() {
             eventMode={mode}
             basemap={basemap}
             visibility={visibility}
+            infrastructure={infraOn && infraCats.length > 0 ? infra.data : undefined}
+            onViewChange={setView}
             onEventClick={(id) => {
               setSelected(id)
             }}
