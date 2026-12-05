@@ -298,6 +298,10 @@ export interface SeizureRecord {
   confidence: number | null
   credibility: number | null
   llm_model: string | null
+  /** The record standing for this seizure when other documents report it too (ADR 0017). */
+  duplicate_of_id?: number | null
+  /** Documents reporting this seizure (1 when only this one does). */
+  reports?: number
   prompt_version: string | null
 }
 

@@ -1,0 +1,155 @@
+"""Seizure records that report the same seizure are grouped (ADR 0017). All records are
+synthetic."""
+
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.models import (
+    Document,
+    Event,
+    EventCluster,
+    Seizure,
+    Source,
+    event_documents,
+    seizure_documents,
+)
+from app.enrich import seizure_groups as sg
+from app.enrich.seizure_groups import Doc, Item
+
+NOW = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
+DAY = dt.date(2026, 12, 2)
+
+
+def _item(
+    i: int, doc: int, fam: str, unit: str, qty: str, day: int = 0, state: str = "MX-MIC"
+) -> Item:
+    return Item(i, doc, DAY + dt.timedelta(days=day), fam, unit, Decimal(qty), state)
+
+
+@pytest.mark.parametrize(
+    ("substance", "fam"),
+    [("contraband fuel", "fuel"), ("contraband <hydrocarbon mixture>", "fuel"),
+     ("Cocaína", "cocaine"), ("crystal methamphetamine", "methamphetamine"),
+     ("AR-15 rifles", "firearms"), ("explosive devices for drones", "explosives")],
+)  # fmt: skip
+def test_families(substance: str, fam: str) -> None:
+    assert sg.family(substance) == fam
+
+
+def test_one_distinctive_item_a_day_apart_is_enough() -> None:
+    a = Doc(1, [_item(1, 1, "cocaine", "kg", "2942")])
+    b = Doc(2, [_item(2, 2, "cocaine", "kg", "2976", day=1)])  # 1.1% apart
+    assert sg.same_seizure(a, b, shared_cluster=False)
+
+
+def test_small_common_lots_never_link_on_their_own() -> None:
+    a = Doc(1, [_item(1, 1, "firearms", "units", "1"), _item(2, 1, "magazines", "units", "2")])
+    b = Doc(2, [_item(3, 2, "firearms", "units", "1"), _item(4, 2, "magazines", "units", "2")])
+    assert not sg.same_seizure(a, b, shared_cluster=False)
+    # The same two items do link when the documents' events share a cluster.
+    assert len(sg.same_seizure(a, b, shared_cluster=True)) == 2
+
+
+def test_other_state_other_week_or_other_quantity_never_link() -> None:
+    a = Doc(1, [_item(1, 1, "cocaine", "kg", "400")])
+    assert not sg.same_seizure(
+        a, Doc(2, [_item(2, 2, "cocaine", "kg", "400", state="MX-CHP")]), True
+    )
+    assert not sg.same_seizure(a, Doc(3, [_item(3, 3, "cocaine", "kg", "400", day=3)]), True)
+    assert not sg.same_seizure(a, Doc(4, [_item(4, 4, "cocaine", "kg", "450")]), True)
+    # A distinctive item two days apart needs a shared cluster.
+    far = Doc(5, [_item(5, 5, "cocaine", "kg", "400", day=2)])
+    assert not sg.same_seizure(a, far, False)
+    assert sg.same_seizure(a, far, True)
+
+
+# --------------------------------------------------------------------------- database
+
+
+def _doc(session: Session, key: str) -> int:
+    sid = session.scalars(select(Source.id).where(Source.slug == "dataminr")).one()
+    doc = Document(source_id=sid, source_key=f"https://example.org/{key}", retrieved_at=NOW,
+                   title=f"Synthetic {key}", pipeline_status="extracted")  # fmt: skip
+    session.add(doc)
+    session.flush()
+    return doc.id
+
+
+def _seizure(session: Session, doc_id: int, substance: str, qty: str, unit: str,
+             day: int = 0, state: str = "MX-MIC") -> int:  # fmt: skip
+    sid = session.scalars(select(Source.id).where(Source.slug == "dataminr")).one()
+    sz = Seizure(source_id=sid, source_key=f"doc{doc_id}:s{substance}{qty}", retrieved_at=NOW,
+                 seizure_date=DAY + dt.timedelta(days=day), substance=substance,
+                 quantity=Decimal(qty), unit=unit, admin1_code=state)  # fmt: skip
+    session.add(sz)
+    session.flush()
+    session.execute(seizure_documents.insert().values(seizure_id=sz.id, document_id=doc_id))
+    return sz.id
+
+
+def test_grouping_marks_duplicates_and_keeps_every_record(seeded: Session) -> None:
+    d1, d2, d3, d4 = (_doc(seeded, k) for k in ("a", "b", "c", "d"))
+    first = _seizure(seeded, d1, "cocaine", "2942", "kg")
+    second = _seizure(seeded, d2, "cocaine", "2976", "kg")
+    third = _seizure(seeded, d3, "presunta cocaína", "2942", "kg", day=1)
+    other = _seizure(seeded, d4, "firearms", "1", "units")  # an unrelated small seizure
+    seeded.commit()
+    out = sg.group_seizures(seeded)
+    assert (out["duplicates"], out["groups"]) == (2, 1)
+    seeded.expire_all()
+    dup = {s.id: s.duplicate_of_id for s in seeded.scalars(select(Seizure))}
+    assert dup == {first: None, second: first, third: first, other: None}
+    assert sg.group_seizures(seeded) == out  # idempotent
+
+
+def test_two_items_of_one_document_are_never_grouped_together(seeded: Session) -> None:
+    d1, d2 = _doc(seeded, "a"), _doc(seeded, "b")
+    a1 = _seizure(seeded, d1, "cocaine", "500", "kg")
+    a2 = _seizure(seeded, d1, "cocaine", "505", "kg")  # a second lot in the same report
+    b1 = _seizure(seeded, d2, "cocaine", "500", "kg")
+    seeded.commit()
+    sg.group_seizures(seeded)
+    seeded.expire_all()
+    dup = {s.id: s.duplicate_of_id for s in seeded.scalars(select(Seizure))}
+    assert dup[a2] is None  # never a duplicate of its own document's lot
+    assert dup[b1] == a1
+
+
+def test_shared_cluster_links_common_lots(seeded: Session) -> None:
+    d1, d2 = _doc(seeded, "a"), _doc(seeded, "b")
+    for d in (d1, d2):
+        _seizure(seeded, d, "firearms", "1", "units")
+        _seizure(seeded, d, "magazines", "2", "units")
+    cluster = EventCluster(first_date=DAY, last_date=DAY, event_type="Strategic developments")
+    seeded.add(cluster)
+    seeded.flush()
+    sid = seeded.scalars(select(Source.id).where(Source.slug == "dataminr")).one()
+    for i, d in enumerate((d1, d2)):
+        ev = Event(source_id=sid, source_key=f"ev{i}", retrieved_at=NOW, event_date=DAY,
+                   event_type="Strategic developments", cluster_id=cluster.id)  # fmt: skip
+        seeded.add(ev)
+        seeded.flush()
+        seeded.execute(event_documents.insert().values(event_id=ev.id, document_id=d))
+    seeded.commit()
+    assert sg.group_seizures(seeded)["duplicates"] == 2
+
+
+def test_document_page_shows_how_many_documents_report_the_seizure(
+    seeded: Session, client: TestClient
+) -> None:
+    d1, d2 = _doc(seeded, "a"), _doc(seeded, "b")
+    first = _seizure(seeded, d1, "contraband fuel", "171800", "l", state="MX-COA")
+    _seizure(seeded, d2, "contraband <hydrocarbon mixture>", "171800", "l", state="MX-COA")
+    seeded.commit()
+    sg.group_seizures(seeded)
+    seeded.commit()
+    seizure = client.get(f"/documents/{d2}").json()["seizures"][0]
+    assert (seizure["duplicate_of_id"], seizure["reports"]) == (first, 2)
+    assert client.get(f"/documents/{d1}").json()["seizures"][0]["duplicate_of_id"] is None

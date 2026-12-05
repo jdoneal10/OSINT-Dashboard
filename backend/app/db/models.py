@@ -547,6 +547,11 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     # Owner's priority judgment (docs/framework/seizure-priority.md): small drug amounts and
     # contraband goods. A correct record, hidden from the feed by default like out-of-AOI.
     low_priority: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The same seizure reported by another document (app.enrich.seizure_groups; ADR 0017):
+    # points at the group's first record. NULL marks the record that stands for the seizure.
+    duplicate_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("seizures.id", ondelete="SET NULL"), index=True
+    )
 
 
 seizure_documents = Table(

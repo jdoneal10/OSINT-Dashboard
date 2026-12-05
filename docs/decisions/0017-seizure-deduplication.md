@@ -1,0 +1,56 @@
+# ADR 0017: Grouping seizure reports of the same seizure
+
+- **Status:** Accepted, 2026-12-04 (the owner asked for seizure deduplication on 2026-12-04).
+- **Relates to:**
+  - ADR 0003 (event clustering, the corroboration groups this reuses);
+  - ADR 0004 (extraction);
+  - PLAN.md Phase 4 (precursors and routes need clean seizure counts);
+  - `docs/framework/seizure-priority.md` (low-priority seizures).
+
+## Context
+Seizures are extracted per document. A seizure that four outlets report becomes four records: the 2026-12-02 Lázaro Cárdenas cocaine appeared as 2,942 kg three times and 2,976 kg once. Events have had corroboration clusters since Phase 2, but seizures had no grouping, so any seizure total counted press attention as well as seizures. Phase 4's precursor and route work needs one count per seizure.
+
+## Decision
+Records stay as extracted, each with its document, citation and model provenance. A duplicate points at its group's first record (`seizures.duplicate_of_id`, migration 0027). Totals and analytics count only records where that field is NULL.
+
+**Matching** (`app.enrich.seizure_groups`). Two documents report the same seizure when both conditions hold:
+- they are in the same state (when both name one) and within two days;
+- their items agree one to one: same substance family (so "contraband fuel" and "contraband <hydrocarbon mixture>" match), same unit, and quantities within 5%.
+
+On top of that, one of:
+- **one distinctive item:** a quantity few seizures share, and the documents are a day apart or their events share a corroboration cluster. The thresholds:
+  - 10 kg;
+  - 1,000 L, g or pills;
+  - 200 doses;
+  - 20 packages;
+  - 20 firearms;
+  - 1,000 rounds;
+  - 50 magazines;
+  - 100,000 in cash;
+  - 20 explosive devices;
+  - 5 drones.
+- **two or more matching items,** and the documents' events share a corroboration cluster.
+
+**Exclusions:**
+- Small common lots ("1 rifle, 2 magazines") never link two documents on their own. Arrests in Culiacán report those every day.
+- Two items of the same document are never grouped together.
+
+**Why not simpler rules:**
+- A single matching item with no other condition produced about 1,800 candidate pairs, mostly unrelated small seizures on the same day and in the same state.
+- Event clusters alone are too loose: some span states and four days.
+
+**Running it:**
+- The pipeline's `seizures` stage, after clustering, regroups the last 30 days on every pass, so later reports join earlier groups.
+- `python -m app.enrich.seizure_groups --rebuild` regroups everything.
+- If a group's first record is deleted (re-extraction), its duplicates are released (`ON DELETE SET NULL`) and regrouped on the next pass.
+
+**Display:** an article page shows "reported in N documents · counted once" on a seizure that other documents also report.
+
+## Results (2026-12-04)
+The first rebuild grouped 2,105 records into 181 multi-report seizures, marking 347 as duplicates. In a random sample of 16 matched document pairs, 15 were plainly the same seizure: the "Chapo Isidro" operation, the Pacific cocaine, 400 kg in bananas at Ciudad Hidalgo, 60 kg of meth in Guanajuato, a Tijuana bus. The sixteenth was plausibly the same (a Jalisco clash and a profile of a man killed in it).
+
+## Consequences
+- **Counts:** seizure counts now measure seizures, not coverage. Analytics and Phase 4 views must filter on `duplicate_of_id IS NULL`.
+- **Precision first:** the rules favor precision. A seizure two outlets describe with different quantities (rounded, or a partial count) stays as two records. Recall is unmeasured.
+- **Labels unaffected:** the owner's seizure labels judge each record as extracted.
+- **Thresholds:** they are analyst judgment and live in the module. Change them here first.

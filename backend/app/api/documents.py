@@ -116,6 +116,10 @@ class SeizureOut(BaseModel):
     credibility: int | None
     llm_model: str | None
     prompt_version: str | None
+    # Same seizure reported by other documents (ADR 0017): the record standing for it, and how
+    # many documents report it (1 when only this one does).
+    duplicate_of_id: int | None = None
+    reports: int = 1
 
 
 class QuarantineOut(BaseModel):
@@ -374,6 +378,16 @@ def seizures_for(session: Session, doc_id: int) -> list[SeizureOut]:
         .where(seizure_documents.c.document_id == doc_id)
         .order_by(Seizure.id)
     ).all()
+    roots = {s.duplicate_of_id or s.id for s, *_ in rows}
+    root = func.coalesce(Seizure.duplicate_of_id, Seizure.id)
+    reports = dict(
+        session.execute(
+            select(root, func.count(func.distinct(seizure_documents.c.document_id)))
+            .join(seizure_documents, seizure_documents.c.seizure_id == Seizure.id)
+            .where(root.in_(roots))
+            .group_by(root)
+        ).all()
+    )
     return [
         SeizureOut(
             id=s.id,
@@ -394,6 +408,8 @@ def seizures_for(session: Session, doc_id: int) -> list[SeizureOut]:
             credibility=s.credibility,
             llm_model=s.llm_model,
             prompt_version=s.prompt_version,
+            duplicate_of_id=s.duplicate_of_id,
+            reports=int(reports.get(s.duplicate_of_id or s.id, 1)),
         )
         for s, slug, x, y in rows
     ]
