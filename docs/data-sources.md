@@ -49,5 +49,5 @@ Before writing a source's ingester, re-read its current terms and update this fi
 | [CBP Border Patrol sector pages](https://www.cbp.gov/border-security/along-us-borders/border-patrol-sectors) | USBP sector names and citations (no geometry, ADR 0002) | U.S. government work | 2026-11-11 |
 | [Federal Register 90 FR 10030](https://www.govinfo.gov/content/pkg/FR-2025-02-20/html/2025-02873.htm) | Seed actors and aliases | U.S. government work | 2026-11-11 |
 | [INEGI free-use terms](https://www.inegi.org.mx/inegi/terminos.html) | Municipalities and localities gazetteer (Phase 2) | Reuse, modification and commercial use allowed; attribute "Fuente: INEGI, <product>"; disclose transformations; never imply INEGI endorsement | 2026-11-11 |
-| [Protomaps daily build](https://docs.protomaps.com/basemaps/downloads) | Local PMTiles basemap | OpenStreetMap data © OSM contributors, **ODbL**; attribution shown on the map | 2026-11-11 |
+| [Protomaps daily build](https://docs.protomaps.com/basemaps/downloads) | Local PMTiles basemap (re-extracted 2026-12-04 for all of Mexico: bbox −124.91, 14.05, −86.20, 42.50) | OpenStreetMap data © OSM contributors, **ODbL**; attribution shown on the map | 2026-11-11; 2026-12-04 |
 | [protomaps/basemaps-assets](https://github.com/protomaps/basemaps-assets) | Glyphs and sprites | Noto fonts under the SIL Open Font License | 2026-11-11 |

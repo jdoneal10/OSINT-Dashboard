@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One-time: extract a local Protomaps basemap for the Phase 1 AOI, plus fonts and sprites,
+# Extract a local Protomaps basemap for the current AOI (Phases 1-4: the U.S. border states and
+# all of Mexico), plus fonts and sprites,
 # so the map makes no third-party requests at runtime (CLAUDE.md "Do not": outbound calls).
 #
 # Output (gitignored):
@@ -7,7 +8,12 @@
 #   data/basemap/fonts/<stack>/*.pbf   glyphs (SIL OFL), from protomaps/basemaps-assets
 #   data/basemap/sprites/v4/*          sprite sheets
 #
-# Env overrides: MAXZOOM (default 13), BUILD (default: latest, e.g. 20261111.pmtiles).
+# Env overrides: MAXZOOM (default 13), BUILD (default: latest, e.g. 20261111.pmtiles),
+# DRY_RUN=1 (print the extract's size and stop).
+#
+# 2026-12-04: widened from the Phase 1 AOI (-124.91,21.72,-93.01,42.50) to Phases 1 and 2, so
+# southern Mexico, Chiapas and the Yucatán have full detail. Central America is Phase 5; the box
+# only clips its edges as map tiles, no AOI change.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -22,16 +28,26 @@ if [[ -z "${BUILD:-}" ]]; then
     | python3 -c "import json,sys; print(sorted(b['key'] for b in json.load(sys.stdin))[-1])")
 fi
 
-# Bounding box of the Phase 1 AOI plus a 0.5° buffer, computed from the committed GeoJSON.
+# Bounding box of the Phase 1 and 2 AOIs plus a 0.5° buffer, from the committed GeoJSON.
 BBOX=$(uv run --project backend python - <<'PY'
 import json
 from shapely.geometry import shape
 from shapely.ops import unary_union
-features = json.load(open("data/reference/aoi_phase1.geojson"))["features"]
+features = [
+    f
+    for name in ("aoi_phase1", "aoi_phase2")
+    for f in json.load(open(f"data/reference/{name}.geojson"))["features"]
+]
 b = unary_union([shape(f["geometry"]) for f in features]).bounds
 print(",".join(f"{v:.2f}" for v in (b[0] - 0.5, b[1] - 0.5, b[2] + 0.5, b[3] + 0.5)))
 PY
 )
+
+if [[ -n "${DRY_RUN:-}" ]]; then
+  pmtiles extract "https://build.protomaps.com/${BUILD}" "${OUT}/aoi.pmtiles.part" \
+    --bbox="${BBOX}" --maxzoom="${MAXZOOM}" --dry-run
+  exit 0
+fi
 
 echo "Extracting Protomaps build ${BUILD}, bbox ${BBOX}, maxzoom ${MAXZOOM} -> ${OUT}/aoi.pmtiles"
 pmtiles extract "https://build.protomaps.com/${BUILD}" "${OUT}/aoi.pmtiles.part" \

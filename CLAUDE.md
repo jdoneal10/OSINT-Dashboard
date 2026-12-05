@@ -60,7 +60,7 @@ docs/            architecture.md, data-sources.md, decisions/ (ADRs)
 - `make setup` — install backend (uv) and frontend (npm) deps and the pre-commit hooks
 - `make dev` — start db, api, worker, web (db in Docker; api/worker/web native via honcho; ADR 0001)
 - `make seed` — load cited reference data from `data/reference/` (idempotent)
-- `make basemap` — one-time local Protomaps extract into `data/basemap/` (gitignored, ~1.1 GB at z13)
+- `make basemap` — local Protomaps extract of the Phase 1–2 AOI (U.S. border states and all of Mexico) into `data/basemap/` (gitignored, ~1.8 GB at z13); `DRY_RUN=1` prints the size first
 - `make db-down` / `make db-reset` — stop PostGIS / destroy and recreate its volume (asks first)
 - `make db-migrate` — `uv run alembic upgrade head`
 - `make test` — backend + frontend tests
