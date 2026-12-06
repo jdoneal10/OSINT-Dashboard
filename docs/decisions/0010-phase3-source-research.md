@@ -226,3 +226,15 @@ The owner reviewed the 188 waiting topic-search leads (amendment 5), from 140 si
 **Defense News paused.** It was registered on 2026-11-20 on the owner's authorization because its terms page rendered only with JavaScript.
 - The server-rendered terms (`/m/terms-of-services/`) are Sightline Media Group's, shared with C4ISRNET. They list "scraping, data mining" among prohibited activities.
 - Hard rule 5 applies, so the feed is paused until the publisher gives written permission. The 81 stored articles are kept.
+
+## Amendment 11 (2026-12-05): DroneXL and Sightline Media written permission
+On 2026-12-05 the owner reported that **DroneXL** and **Sightline Media Group** (publisher of C4ISRNET and Defense News) each replied with explicit permission to scrape and harvest their content for this AI-enabled project. The replies came to the owner directly, as DroneLife's did (amendment 2). Their terms' bars on automated harvesting and on feeding AI, and on "scraping, data mining" (amendment 10), are therefore lifted for this project.
+
+- **DroneXL** (`dronexl.co`) is registered: RSS (`/feed.xml`), about 10 items a day, mostly drone news including cartel FPV and anti-drone coverage. Reliability C, as for the other drone trade press.
+- **C4ISRNET** is registered: RSS (`/feed/`), about one item a day. Reliability B, as for Defense News.
+- **Defense News** is resumed: back to active after its pause on 2026-12-04. Its 81 earlier articles were kept.
+
+**Unchanged:**
+- robots.txt and our rate limits still apply to all three.
+- Hard rule 4 still applies to defense press: security-force capability reporting is never recorded (extraction rule 10 and the government-drone check).
+- If either publisher's reply set conditions (attribution wording, request limits), they are recorded here when the owner passes them on.

@@ -699,7 +699,7 @@ feeds:
     url: https://www.defensenews.com/feed/
     text: full
     reliability: B
-    status: paused  # terms prohibit scraping and data mining (read 2026-12-04); needs the publisher's written permission
+    status: active  # resumed 2026-12-05 under Sightline Media's written permission (ADR 0010 amendment 11)
     terms_note: >-
       Defense press. robots.txt allows our client and AI agents (2026-11-20). The terms-of-use
       page renders only with JavaScript, so it was not machine-read; the owner authorized this
@@ -707,7 +707,9 @@ feeds:
       (/m/terms-of-services/, Sightline Media Group, shared with C4ISRNET) list "scraping, data
       mining" among prohibited activities, so hard rule 5 applies until the publisher gives
       written permission (as DroneLife did, ADR 0010 amendment 2). The 81 stored articles are
-      kept. Rule 4: security-force capability reporting is never recorded.
+      kept. Resumed 2026-12-05: Sightline Media gave the owner explicit written permission to
+      scrape and harvest its content for this AI-enabled project (ADR 0010 amendment 11). Rule
+      4: security-force capability reporting is never recorded.
     sources:
       - {title: "Terms of use", publisher: Defense News, url: "https://www.defensenews.com/terms-of-use/", accessed: 2026-11-20}
       - {title: "Terms of Services (server-rendered)", publisher: Sightline Media Group, url: "https://www.defensenews.com/m/terms-of-services/", accessed: 2026-12-04}
@@ -799,13 +801,46 @@ feeds:
       - {title: "EveryCRSReport RSS", publisher: EveryCRSReport, url: "https://www.everycrsreport.com/rss.xml", accessed: 2026-12-04}
       - {title: "About", publisher: EveryCRSReport, url: "https://www.everycrsreport.com/about.html", accessed: 2026-12-04}
 
+  - slug: dronexl
+    name: DroneXL
+    domain: dronexl.co
+    country: USA
+    language: en
+    timezone: America/New_York
+    discovery: rss
+    url: https://dronexl.co/feed.xml
+    text: full
+    reliability: C
+    status: active
+    terms_note: >-
+      Drone trade press with cartel FPV and anti-drone coverage, about 10 items a day. robots.txt allows our client, ClaudeBot and anthropic-ai (ai-input=yes). Its terms bar harvesting content "to train or feed artificial intelligence models" without written permission; DroneXL gave the owner explicit written permission to scrape and harvest its content for this AI-enabled project (2026-12-05, ADR 0010 amendment 11).
+    sources:
+      - {title: "Terms", publisher: DroneXL, url: "https://dronexl.co/terms/", accessed: 2026-12-04}
+      - {title: "DroneXL RSS", publisher: DroneXL, url: "https://dronexl.co/feed.xml", accessed: 2026-12-05}
+
+  - slug: c4isrnet
+    name: C4ISRNET
+    domain: www.c4isrnet.com
+    country: USA
+    language: en
+    timezone: America/New_York
+    discovery: rss
+    url: https://www.c4isrnet.com/feed/
+    text: full
+    reliability: B
+    status: active
+    terms_note: >-
+      Defense technology press (Sightline Media Group, Defense News' publisher), about one item a day. robots.txt allows our client and AI agents (2026-12-04). Its terms prohibit "scraping, data mining"; Sightline Media gave the owner explicit written permission to scrape and harvest its content for this AI-enabled project (2026-12-05, ADR 0010 amendment 11). Rule 4: security-force capability reporting is never recorded.
+    sources:
+      - {title: "Terms of Services (server-rendered)", publisher: Sightline Media Group, url: "https://www.c4isrnet.com/m/terms-of-services/", accessed: 2026-12-04}
+      - {title: "C4ISRNET RSS", publisher: C4ISRNET, url: "https://www.c4isrnet.com/feed/", accessed: 2026-12-05}
+
 # Search-lead exclusions (2026-12-04, ADR 0010 amendment 10):
 # - warontherocks.com, www.latimes.com: robots.txt disallows ClaudeBot (War on the Rocks also
 #   anthropic-ai).
 # - armamentresearch.com (ARES): Cloudflare answers 403 to every automated request.
-# - dronexl.co: terms bar harvesting content "to train or feed artificial intelligence models"
-#   without written permission (owner asking, 2026-12-04).
-# - www.c4isrnet.com: terms prohibit "scraping, data mining" (Sightline Media; owner asking).
+# - dronexl.co and www.c4isrnet.com were excluded on their terms until written permission
+#   arrived on 2026-12-05 (ADR 0010 amendment 11); both are registered above.
 
 # Phase 3 batch 2 exclusions (2026-11-20):
 # - www.jornada.com.mx, www.expreso.com.mx (also ai-train=no), energiahoy.com,
