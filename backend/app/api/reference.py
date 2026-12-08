@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import cast, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import NODE_TYPES, InfrastructureSite, Node, ReferenceArea
+from app.db.models import NODE_TYPES, Edge, InfrastructureSite, Node, ReferenceArea
 from app.db.session import get_session
 
 router = APIRouter(prefix="/reference", tags=["reference"])
@@ -139,6 +139,96 @@ def nodes(
             for node, geom, x, y in rows
         ]
     )
+
+
+def _display_points(session: Session) -> dict[int, tuple[float, float]]:
+    """A point to draw each node at. Nodes with a point use it. State-level regions use a
+    point inside their admin1 reference area; field offices, which have no public geometry
+    (ADR 0002), use the mean of their state's port-of-entry points. Display only."""
+    nodes = session.execute(
+        select(
+            Node.id,
+            Node.node_type,
+            Node.admin1_code,
+            func.ST_X(cast(Node.point, Geometry)),
+            func.ST_Y(cast(Node.point, Geometry)),
+        )
+    ).all()
+    surface = {
+        code: (x, y)
+        for code, x, y in session.execute(
+            select(
+                ReferenceArea.admin1_code,
+                func.ST_X(func.ST_PointOnSurface(cast(ReferenceArea.geom, Geometry))),
+                func.ST_Y(func.ST_PointOnSurface(cast(ReferenceArea.geom, Geometry))),
+            ).where(ReferenceArea.area_type == "admin1")
+        )
+    }
+    poe: dict[str, list[tuple[float, float]]] = {}
+    for _, node_type, code, x, y in nodes:
+        if node_type == "poe" and code and x is not None:
+            poe.setdefault(code, []).append((x, y))
+    points: dict[int, tuple[float, float]] = {}
+    for node_id, node_type, code, x, y in nodes:
+        if x is not None:
+            points[node_id] = (x, y)
+        elif node_type in {"lab_region", "transit_hub"} and code in surface:
+            points[node_id] = surface[code]
+        elif node_type == "ofo_field_office" and poe.get(code or ""):
+            xs, ys = zip(*poe[code or ""], strict=True)
+            points[node_id] = (sum(xs) / len(xs), sum(ys) / len(ys))
+    return points
+
+
+@router.get("/corridors", response_model=FeatureCollection)
+def corridors(session: Annotated[Session, Depends(get_session)]) -> FeatureCollection:
+    """The cited corridor graph (Phase 4): each edge as a line between its nodes' display
+    points, then each node on an edge as a point. Edges report a link, not a volume."""
+    points = _display_points(session)
+    edges = session.scalars(select(Edge).order_by(Edge.id)).all()
+    node_ids = {i for e in edges for i in (e.from_node_id, e.to_node_id)}
+    nodes = {n.id: n for n in session.scalars(select(Node).where(Node.id.in_(node_ids)))}
+
+    def pt(node_id: int) -> list[float] | None:
+        p = points.get(node_id)
+        return [round(p[0], _PRECISION), round(p[1], _PRECISION)] if p else None
+
+    features: list[Feature] = []
+    for e in edges:
+        a, b = pt(e.from_node_id), pt(e.to_node_id)
+        features.append(
+            Feature(
+                id=f"edge-{e.id}",
+                geometry={"type": "LineString", "coordinates": [a, b]} if a and b else None,
+                properties={
+                    "kind": "edge",
+                    "from": nodes[e.from_node_id].slug,
+                    "to": nodes[e.to_node_id].slug,
+                    "mode": e.mode,
+                    "notes": e.notes,
+                    "sources": e.sources,
+                },
+            )
+        )
+    for node_id in sorted(node_ids):
+        n, p = nodes[node_id], pt(node_id)
+        features.append(
+            Feature(
+                id=n.slug,
+                geometry={"type": "Point", "coordinates": p} if p else None,
+                properties={
+                    "kind": "node",
+                    "slug": n.slug,
+                    "name": n.name,
+                    "node_type": n.node_type,
+                    "admin1_code": n.admin1_code,
+                    "drawn_at": "point" if n.point is not None else "display point",
+                    "attributes": n.properties,
+                    "sources": n.sources,
+                },
+            )
+        )
+    return FeatureCollection(features=features)
 
 
 class AdjacencyOut(BaseModel):

@@ -8,6 +8,8 @@ Files (each optional; missing files are skipped with a warning):
 - ``sources.yaml``       → ``sources`` (upsert on slug; Admiralty reliability grades)
 - ``border_adjacency.yaml`` → merged into USBP sector ``nodes.properties``
   (``adjacent_admin1``, ``field_office``, ``adjacency_method``)
+- ``edges.yaml``         → ``edges`` (corridor links between node slugs; upsert on
+  from, to and mode; links removed from the YAML are deleted)
 - ``watchlist.yaml``     → ``watchlist`` (upsert on slug; entries removed from the YAML are
   deleted, and seizures pointing at them are unlinked)
 
@@ -33,7 +35,16 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.db.models import Actor, ActorAlias, Node, ReferenceArea, Seizure, Source, WatchlistItem
+from app.db.models import (
+    Actor,
+    ActorAlias,
+    Edge,
+    Node,
+    ReferenceArea,
+    Seizure,
+    Source,
+    WatchlistItem,
+)
 from app.db.session import session_factory
 from app.reference.normalize import normalize_alias
 from app.reference.schemas import (
@@ -41,6 +52,7 @@ from app.reference.schemas import (
     AdjacencyFile,
     AliasEntry,
     AreaCollection,
+    EdgeFile,
     Geometry,
     NodeCollection,
     SourceFile,
@@ -63,6 +75,7 @@ class LoadReport:
     sources: int = 0
     adjacency: int = 0
     watchlist: int = 0
+    edges: int = 0
     skipped_files: list[str] = field(default_factory=list)
 
 
@@ -74,6 +87,7 @@ class _Parsed:
     sources: SourceFile | None = None
     adjacency: AdjacencyFile | None = None
     watchlist: WatchlistFile | None = None
+    edges: EdgeFile | None = None
 
 
 def _ewkt(geom: BaseGeometry) -> Any:
@@ -152,10 +166,28 @@ def parse_reference_dir(ref_dir: Path) -> tuple[_Parsed, list[str]]:
         _check_unique([i.slug for i in parsed.watchlist.items], "watchlist slug")
         _check_unique([i.name for i in parsed.watchlist.items], "watchlist name")
 
+    parsed.edges = _optional(EdgeFile, ref_dir / "edges.yaml", skipped)
+    _check_edges(parsed)
+
     _check_unique([f.properties.slug for c in parsed.areas for f in c.features], "area slug")
     if parsed.nodes:
         _check_unique([f.properties.slug for f in parsed.nodes.features], "node slug")
     return parsed, skipped
+
+
+def _check_edges(parsed: _Parsed) -> None:
+    if parsed.edges is None:
+        return
+    slugs = {f.properties.slug for f in parsed.nodes.features} if parsed.nodes else set()
+    keys: list[str] = []
+    for edge in parsed.edges.edges:
+        for slug in (edge.from_node, edge.to_node):
+            if slug not in slugs:
+                raise ReferenceDataError(f"edges.yaml: unknown node {slug!r}")
+        if edge.from_node == edge.to_node:
+            raise ReferenceDataError(f"edges.yaml: {edge.from_node} links to itself")
+        keys.append(f"{edge.from_node}>{edge.to_node}/{edge.mode}")
+    _check_unique(keys, "edge")
 
 
 def _check_adjacency(parsed: _Parsed, filename: str) -> None:
@@ -389,6 +421,34 @@ def _load_watchlist(session: Session, watchlist: WatchlistFile) -> int:
     return len(watchlist.items)
 
 
+def _load_edges(session: Session, edge_file: EdgeFile) -> int:
+    ids = {slug: node_id for slug, node_id in session.execute(select(Node.slug, Node.id))}
+    wanted: set[tuple[int, int, str]] = set()
+    for edge in edge_file.edges:
+        key = (ids[edge.from_node], ids[edge.to_node], edge.mode)
+        wanted.add(key)
+        values = {
+            "from_node_id": key[0],
+            "to_node_id": key[1],
+            "mode": key[2],
+            "notes": edge.notes,
+            "sources": [c.model_dump(mode="json") for c in edge.sources],
+        }
+        stmt = insert(Edge).values(**values)
+        session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[Edge.from_node_id, Edge.to_node_id, Edge.mode],
+                set_={"notes": stmt.excluded.notes, "sources": stmt.excluded.sources}
+                | {"updated_at": func.now()},
+            )
+        )
+    rows = session.execute(select(Edge.id, Edge.from_node_id, Edge.to_node_id, Edge.mode))
+    gone = [row_id for row_id, a, b, mode in rows if (a, b, mode) not in wanted]
+    if gone:
+        session.execute(delete(Edge).where(Edge.id.in_(gone)))
+    return len(edge_file.edges)
+
+
 def load_reference(session: Session, ref_dir: Path) -> LoadReport:
     """Validate everything first, then write in the caller's transaction."""
     parsed, skipped = parse_reference_dir(ref_dir)
@@ -404,13 +464,15 @@ def load_reference(session: Session, ref_dir: Path) -> LoadReport:
         report.adjacency = _load_adjacency(session, parsed.adjacency)
     if parsed.watchlist:
         report.watchlist = _load_watchlist(session, parsed.watchlist)
+    if parsed.edges:
+        report.edges = _load_edges(session, parsed.edges)
     return report
 
 
 def table_counts(session: Session) -> dict[str, int]:
     return {
         model.__tablename__: session.scalar(select(func.count()).select_from(model)) or 0
-        for model in (Source, ReferenceArea, Node, Actor, ActorAlias, WatchlistItem)
+        for model in (Source, ReferenceArea, Node, Actor, ActorAlias, WatchlistItem, Edge)
     }
 
 
@@ -428,7 +490,7 @@ def main() -> int:
         log.warning("skipped missing reference file: %s", name)
     log.info(
         "loaded %d sources, %d areas, %d nodes, %d actors, %d aliases, %d adjacency, "
-        "%d watchlist; totals %s",
+        "%d watchlist, %d edges; totals %s",
         report.sources,
         report.areas,
         report.nodes,
@@ -436,6 +498,7 @@ def main() -> int:
         report.aliases,
         report.adjacency,
         report.watchlist,
+        report.edges,
         counts,
     )
     return 0

@@ -1,0 +1,83 @@
+# Corridor graph edges (PLAN.md Phase 4; IRs 4 and 5). Loaded by `make seed` into `edges`.
+# Each edge joins two node slugs from nodes.geojson and cites the open source that reports the
+# link (CLAUDE.md hard rule 2). An edge says a source reports flow along that link; it says
+# nothing about volume, which comes from CBP figures and seizures counted once (ADR 0017).
+#
+# Scope (decision 21): TCO movement only. No checkpoints, bases or patrols, and nothing
+# inferred about where security forces are.
+#
+# The UVA report's road routes (its Figures 14-15) are modelled shortest paths on the road
+# network, "not verified trafficking data" (p. 22); edges citing them say so in `notes`.
+
+version: 1
+
+citations:
+  uva-ports: &uva-ports
+    title: "Precursors, Ports, and Pills: Inside the China-Mexico-U.S. Fentanyl Supply Chain (Product No. 00030, 2026-02-19)"
+    publisher: "University of Virginia National Security Data and Policy Institute"
+    url: "https://nationalsecurity.virginia.edu/research/precursors-ports-and-pills-inside-china-mexico-us-fentanyl-supply-chain"
+    accessed: 2026-12-07
+    note: "p. 20: import firms in cartel-stronghold states, including Jalisco and Sinaloa, import higher volumes of unregulated chemicals through Manzanillo; p. 23: port-to-lab road routes (Figure 14)"
+  uva-north: &uva-north
+    title: "Precursors, Ports, and Pills: Inside the China-Mexico-U.S. Fentanyl Supply Chain (Product No. 00030, 2026-02-19)"
+    publisher: "University of Virginia National Security Data and Policy Institute"
+    url: "https://nationalsecurity.virginia.edu/research/precursors-ports-and-pills-inside-china-mexico-us-fentanyl-supply-chain"
+    accessed: 2026-12-07
+    note: "p. 22: fentanyl-linked labs along the Pacific coast use routes through Baja California and Sonora to the San Diego and Tucson CBP areas of responsibility"
+  uva-entry: &uva-entry
+    title: "Precursors, Ports, and Pills: Inside the China-Mexico-U.S. Fentanyl Supply Chain (Product No. 00030, 2026-02-19)"
+    publisher: "University of Virginia National Security Data and Policy Institute"
+    url: "https://nationalsecurity.virginia.edu/research/precursors-ports-and-pills-inside-china-mexico-us-fentanyl-supply-chain"
+    accessed: 2026-12-07
+    note: "p. 23: Manzanillo and Lázaro Cárdenas are the prime Pacific candidates for precursor imports; five high-volume entry nodes, including Guadalajara and Lázaro Cárdenas, connected to labs by road (Figure 14)"
+  insight: &insight
+    title: "Brokers: Lynchpins of the Precursor Chemical Flow to Mexico (Parker Asmann, 2024-02-02)"
+    publisher: "InSight Crime"
+    url: "https://insightcrime.org/investigations/brokers-lynchpins-precursor-chemical-flow-mexico/"
+    accessed: 2026-12-07
+    note: "A precursor order shipped by air from Suzhou, China, to Guadalajara; Guadalajara, Culiacán and Uruapan named as wholesaler centres"
+
+edges:
+  # ------------------------------------------------------------------ precursors: entry to production
+  - from: mx-port-manzanillo
+    to: mx-labs-jalisco
+    mode: land
+    notes: "Precursor imports by firms in Jalisco (CJNG home territory). Road route modelled, not verified."
+    sources: [*uva-ports]
+  - from: mx-port-manzanillo
+    to: mx-labs-sinaloa
+    mode: land
+    notes: "Precursor imports by firms in Sinaloa. Road route modelled, not verified."
+    sources: [*uva-ports]
+  - from: mx-port-lazaro-cardenas
+    to: mx-labs-michoacan
+    mode: land
+    notes: "Second Pacific entry port, in Michoacán. Road route modelled, not verified."
+    sources: [*uva-entry]
+  - from: mx-air-guadalajara
+    to: mx-labs-jalisco
+    mode: land
+    notes: "Air-freight precursor entry (Suzhou to Guadalajara case); 75% of Guadalajara's precursor shipments flagged risky in the UVA table."
+    sources: [*uva-entry, *insight]
+
+  # ------------------------------------------------------------------ synthetic drugs: production to the border
+  - from: mx-labs-sinaloa
+    to: mx-transit-baja-california
+    mode: land
+    notes: "Fentanyl, northbound."
+    sources: [*uva-north]
+  - from: mx-labs-sinaloa
+    to: mx-transit-sonora
+    mode: land
+    notes: "Fentanyl, northbound."
+    sources: [*uva-north]
+  - from: mx-transit-baja-california
+    to: ofo-san-diego
+    mode: land
+    notes: "Crossing into the San Diego Field Office area."
+    sources: [*uva-north]
+  - from: mx-transit-sonora
+    to: ofo-tucson
+    mode: land
+    notes: "Crossing into the Tucson Field Office area."
+    sources: [*uva-north]

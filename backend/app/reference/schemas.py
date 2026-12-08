@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
-from app.db.models import ACTOR_TYPES, NODE_TYPES, WATCHLIST_ROLES
+from app.db.models import ACTOR_TYPES, EDGE_MODES, NODE_TYPES, WATCHLIST_ROLES
 
 
 class Citation(BaseModel):
@@ -242,3 +242,35 @@ class WatchlistFile(BaseModel):
     # YAML anchors for shared citations; entries repeat them through aliases.
     citations: dict[str, Citation] = Field(default_factory=dict)
     items: list[WatchlistEntry]
+
+
+# --------------------------------------------------------------------------- corridor edges
+
+
+class EdgeEntry(BaseModel):
+    """A corridor link two node slugs share, as a cited source reports it (Phase 4)."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    from_node: str = Field(alias="from", pattern=r"^[a-z0-9][a-z0-9-]*$")
+    to_node: str = Field(alias="to", pattern=r"^[a-z0-9][a-z0-9-]*$")
+    mode: str
+    notes: str | None = None
+    sources: Cited
+
+    _cited = field_validator("sources")(_nonempty)
+
+    @field_validator("mode")
+    @classmethod
+    def _known_mode(cls, v: str) -> str:
+        if v not in EDGE_MODES:
+            raise ValueError(f"mode must be one of {EDGE_MODES}")
+        return v
+
+
+class EdgeFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = 1
+    citations: dict[str, Citation] = Field(default_factory=dict)
+    edges: list[EdgeEntry]
