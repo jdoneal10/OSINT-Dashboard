@@ -112,7 +112,7 @@ PostgreSQL + PostGIS  ◄──►  FastAPI  ◄──►  React + MapLibre/deck
 - `actors` + `actor_aliases` — canonical TCO records and every known alias/spelling
 - `actor_events` — actor ↔ event with role (perpetrator, target, other)
 - `seizures` — date, node, substance, chemical class, quantity + unit, seizing agency, country, source, confidence
-- `chemical_watchlist` — name, aliases, CAS, HS code, control status, role (precursor / pre-precursor / essential)
+- `watchlist` (was `chemical_watchlist`, migration 0029) — slug, name, aliases, CAS, HS code and whether it names the item, control status, role (precursor / pre-precursor / essential / drone component / mining hardware / firearm / ammunition)
 - `trade_flows` — Comtrade aggregates by reporter, partner, HS code, month
 - `border_metrics` — CBP encounters and seizures by sector/POE, month, snapshot date
 - `designations` — FTO, SDN, indictment actions with dates and linked actors
@@ -219,7 +219,13 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 **Exit (2026-12-07, owner decision 22): met.** PIRs 3–5: carrier tags and claim records are built; PIRs 3 and 5 still have no records, documented in `docs/collection-gaps-ir8.md` (procurement waits on Phase 4's Comtrade and ANAM work). News precision 57/57. The CSV export is on the Unmanned systems page.
 
 ### Phase 4 — Precursors and routes (~3 weeks)
-- `chemical_watchlist.yaml` with HS-code mapping (DEA SSL, INCB, InSight Crime)
+- `watchlist.yaml` with HS-code mapping — **done 2026-12-07:** 76 cited entries (64 chemicals from EU Annex I and U.S. Lists I and II; 12 goods), 40 with an HS code that names the item. Grouping by drug waits for a citable source (INCB Red List, DEA threat assessment)
+- **Goods TCOs procure (decision 23)**, in the same watchlist and trade pull, each tied to an existing IR rather than to export-control status:
+  - **Drone components (IR 8 PIR 3):** unmanned aircraft, lithium batteries, brushless motors, optical fibre and fibre cable, thermal and night-vision cameras.
+  - **Crypto-mining hardware (IR 9):** mining machines, linked to seized mining equipment and the "power crypto mining" indicator.
+  - **Southbound firearms and ammunition (IR 5):** U.S.-origin weapons flow, from ATF's published Mexico trace figures, U.S. prosecutions (IR 6) and seized firearms counted once (ADR 0017). Shown as a southbound series beside the drug routes, never as U.S. enforcement activity (hard rule 4).
+  - **Caveat shown in the UI:** most of these goods are ordinary commercial imports, so country-level trade data shows market size, not diversion. Seizures, customs bulletins and prosecutions carry the signal.
+  - **Not included:** TCO cyber activity has no IR and a thin open-source record; cases such as surveillance of officials are recorded as TCO action against security forces. A cyber IR would need its own ADR.
 - Comtrade ingester; seizure extraction from SEMAR/FGR/ANAM/Guardia Nacional reporting
 - Strategic-competition context layer: ports, logistics and drone-supply sites joined to route and UxS views (ADR 0011)
 - Corridor graph (`nodes`/`edges`); route-shift detection on share-of-flow with change-point methods
@@ -284,3 +290,4 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 | 20 | Phase 3b slimmed to what the dashboard needs: carrier tags, claim records, a news precision check, a collection-gap table and a CSV export, closing about 2026-12-18; Phase 4 follows. The capstone's paper-grade method (ADR 0016's full scheme, blind validation, agreement statistics, data freeze) leaves the roadmap. Supersedes decision 18's schedule and the blind-validation part of decision 19 | 2026-11-29 |
 | 21 | Phase 4 route-shift work uses TCO-side indicators only: share of flow per corridor node and port (CBP, deduplicated seizures), reported smuggling methods, TCO action against security forces as threat activity, and displacement pairs. Checkpoints and other law-enforcement or military infrastructure, and their changes, are not tracked (hard rule 4); the reasons for a shift stay the owner's analysis | 2026-12-04 |
 | 22 | Phase 3b closed: news precision check 57/57 news-derived drone records strict-correct (100%, 95% CI 93.7–100%); PIRs 3 and 5 recorded as collection gaps; Phase 4 starts | 2026-12-07 |
+| 23 | Phase 4 watchlist adds goods TCOs procure, tied to existing IRs: drone components (IR 8), crypto-mining hardware (IR 9) and southbound firearms and ammunition (IR 5, with ATF trace figures). Framed by IR, not by U.S. export-control status, since most of these goods ship uncontrolled; trade data shows market size, not diversion. TCO cyber activity is not added (no IR) | 2026-12-07 |

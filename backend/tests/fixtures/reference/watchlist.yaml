@@ -1,0 +1,22 @@
+# Synthetic watchlist for loader tests (citations point at real public pages).
+version: 1
+citations:
+  hts: &hts
+    title: "Harmonized Tariff Schedule of the United States, search"
+    publisher: "U.S. International Trade Commission"
+    url: "https://hts.usitc.gov/"
+    accessed: 2026-12-07
+items:
+  - slug: test-chemical
+    name: "Test chemical"
+    role: precursor
+    cas: "103-79-7"
+    hs: "2914.31"
+    hs_specific: true
+    control: "Test listing"
+    sources: [*hts]
+  - slug: test-good
+    name: "Test good"
+    role: drone_component
+    hs: "8806"
+    sources: [*hts]

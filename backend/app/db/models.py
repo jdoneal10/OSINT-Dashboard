@@ -506,20 +506,47 @@ class ReferenceArea(TimestampMixin, Base):
 # --------------------------------------------------------------------------- precursors & trade
 
 
-CHEMICAL_ROLES = ("precursor", "pre_precursor", "essential")
+# Chemicals (IR 4) and goods TCOs procure, each tied to an IR (PLAN.md decision 23).
+WATCHLIST_ROLES = (
+    "precursor",
+    "pre_precursor",
+    "essential",
+    "drone_component",
+    "mining_hardware",
+    "firearm",
+    "ammunition",
+)
+WATCHLIST_IR = {
+    "precursor": 4,
+    "pre_precursor": 4,
+    "essential": 4,
+    "drone_component": 8,
+    "mining_hardware": 9,
+    "firearm": 5,
+    "ammunition": 5,
+}
 
 
-class ChemicalWatchlist(TimestampMixin, Base):
-    __tablename__ = "chemical_watchlist"
-    __table_args__ = (_check_in("role", CHEMICAL_ROLES, "role"),)
+class WatchlistItem(TimestampMixin, Base):
+    """A cited watchlist entry: a controlled chemical or a good TCOs procure, with its HS code.
+
+    ``hs_specific`` is true when the HS subheading names the item itself; otherwise the code
+    is a basket heading and trade figures for it are mostly other goods.
+    """
+
+    __tablename__ = "watchlist"
+    __table_args__ = (_check_in("role", WATCHLIST_ROLES, "role"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(256), unique=True)
     aliases: Mapped[list[str]] = mapped_column(default=list)
     cas_number: Mapped[str | None] = mapped_column(String(32))
     hs_code: Mapped[str | None] = mapped_column(String(16), index=True)
+    hs_specific: Mapped[bool] = mapped_column(default=False, server_default=false())
     control_status: Mapped[str | None] = mapped_column(String(128))
     role: Mapped[str] = mapped_column(String(16))
+    notes: Mapped[str | None] = mapped_column(Text)
     sources: Mapped[Citations] = mapped_column(default=list)
 
 
@@ -536,7 +563,7 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     node_id: Mapped[int | None] = mapped_column(ForeignKey("nodes.id"))
     geom: Mapped[WKBElement | None] = mapped_column(POINT())
     substance: Mapped[str] = mapped_column(String(256))
-    chemical_id: Mapped[int | None] = mapped_column(ForeignKey("chemical_watchlist.id"))
+    chemical_id: Mapped[int | None] = mapped_column(ForeignKey("watchlist.id"))
     chemical_class: Mapped[str | None] = mapped_column(String(64))
     quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
     unit: Mapped[str | None] = mapped_column(String(16))

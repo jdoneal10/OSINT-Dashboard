@@ -8,6 +8,8 @@ Files (each optional; missing files are skipped with a warning):
 - ``sources.yaml``       → ``sources`` (upsert on slug; Admiralty reliability grades)
 - ``border_adjacency.yaml`` → merged into USBP sector ``nodes.properties``
   (``adjacent_admin1``, ``field_office``, ``adjacency_method``)
+- ``watchlist.yaml``     → ``watchlist`` (upsert on slug; entries removed from the YAML are
+  deleted, and seizures pointing at them are unlinked)
 
 Validation runs over every file before anything is written; an uncited entry aborts the load.
 
@@ -31,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.db.models import Actor, ActorAlias, Node, ReferenceArea, Source
+from app.db.models import Actor, ActorAlias, Node, ReferenceArea, Seizure, Source, WatchlistItem
 from app.db.session import session_factory
 from app.reference.normalize import normalize_alias
 from app.reference.schemas import (
@@ -42,6 +44,7 @@ from app.reference.schemas import (
     Geometry,
     NodeCollection,
     SourceFile,
+    WatchlistFile,
 )
 
 log = logging.getLogger(__name__)
@@ -59,6 +62,7 @@ class LoadReport:
     aliases: int = 0
     sources: int = 0
     adjacency: int = 0
+    watchlist: int = 0
     skipped_files: list[str] = field(default_factory=list)
 
 
@@ -69,6 +73,7 @@ class _Parsed:
     actors: ActorFile | None = None
     sources: SourceFile | None = None
     adjacency: AdjacencyFile | None = None
+    watchlist: WatchlistFile | None = None
 
 
 def _ewkt(geom: BaseGeometry) -> Any:
@@ -90,62 +95,62 @@ def _as_multipolygon(geom: BaseGeometry, where: str) -> MultiPolygon:
     raise ReferenceDataError(f"{where}: expected Polygon or MultiPolygon, got {geom.geom_type}")
 
 
+def _read(path: Path) -> Any:
+    try:
+        text = path.read_text(encoding="utf-8")
+        return yaml.safe_load(text) if path.suffix in {".yaml", ".yml"} else json.loads(text)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise ReferenceDataError(f"{path.name}: unreadable ({exc})") from exc
+
+
+def _validate[M](model: type[M], path: Path) -> M:
+    try:
+        return model.model_validate(_read(path))  # type: ignore[attr-defined,no-any-return]
+    except ReferenceDataError:
+        raise
+    except ValueError as exc:  # pydantic.ValidationError subclasses ValueError
+        raise ReferenceDataError(f"{path.name}: {exc}") from exc
+
+
+def _optional[M](model: type[M], path: Path, skipped: list[str]) -> M | None:
+    """The validated file, or None (recorded in ``skipped``) when it is absent."""
+    if path.is_file():
+        return _validate(model, path)
+    skipped.append(path.name)
+    return None
+
+
 def parse_reference_dir(ref_dir: Path) -> tuple[_Parsed, list[str]]:
     """Validate every reference file. Raises ``ReferenceDataError`` on the first bad file."""
     parsed = _Parsed()
     skipped: list[str] = []
 
-    def _read(path: Path) -> Any:
-        try:
-            text = path.read_text(encoding="utf-8")
-            return yaml.safe_load(text) if path.suffix in {".yaml", ".yml"} else json.loads(text)
-        except (OSError, ValueError, yaml.YAMLError) as exc:
-            raise ReferenceDataError(f"{path.name}: unreadable ({exc})") from exc
-
-    def _validate[M](model: type[M], path: Path) -> M:
-        try:
-            return model.model_validate(_read(path))  # type: ignore[attr-defined,no-any-return]
-        except ReferenceDataError:
-            raise
-        except ValueError as exc:  # pydantic.ValidationError subclasses ValueError
-            raise ReferenceDataError(f"{path.name}: {exc}") from exc
-
     aoi_files = sorted(ref_dir.glob("aoi_*.geojson"))
     if not aoi_files:
         skipped.append("aoi_*.geojson")
     parsed.areas = [_validate(AreaCollection, p) for p in aoi_files]
+    parsed.nodes = _optional(NodeCollection, ref_dir / "nodes.geojson", skipped)
 
-    nodes_path = ref_dir / "nodes.geojson"
-    if nodes_path.is_file():
-        parsed.nodes = _validate(NodeCollection, nodes_path)
-    else:
-        skipped.append(nodes_path.name)
-
-    actors_path = ref_dir / "actor_aliases.yaml"
-    if actors_path.is_file():
-        parsed.actors = _validate(ActorFile, actors_path)
+    parsed.actors = _optional(ActorFile, ref_dir / "actor_aliases.yaml", skipped)
+    if parsed.actors:
         slugs = {a.slug for a in parsed.actors.actors}
         for actor in parsed.actors.actors:
             if actor.parent and actor.parent not in slugs:
                 raise ReferenceDataError(
-                    f"{actors_path.name}: {actor.slug} has unknown parent {actor.parent!r}"
+                    f"actor_aliases.yaml: {actor.slug} has unknown parent {actor.parent!r}"
                 )
-    else:
-        skipped.append(actors_path.name)
 
-    sources_path = ref_dir / "sources.yaml"
-    if sources_path.is_file():
-        parsed.sources = _validate(SourceFile, sources_path)
+    parsed.sources = _optional(SourceFile, ref_dir / "sources.yaml", skipped)
+    if parsed.sources:
         _check_unique([s.slug for s in parsed.sources.sources], "source slug")
-    else:
-        skipped.append(sources_path.name)
 
-    adjacency_path = ref_dir / "border_adjacency.yaml"
-    if adjacency_path.is_file():
-        parsed.adjacency = _validate(AdjacencyFile, adjacency_path)
-        _check_adjacency(parsed, adjacency_path.name)
-    else:
-        skipped.append(adjacency_path.name)
+    parsed.adjacency = _optional(AdjacencyFile, ref_dir / "border_adjacency.yaml", skipped)
+    _check_adjacency(parsed, "border_adjacency.yaml")
+
+    parsed.watchlist = _optional(WatchlistFile, ref_dir / "watchlist.yaml", skipped)
+    if parsed.watchlist:
+        _check_unique([i.slug for i in parsed.watchlist.items], "watchlist slug")
+        _check_unique([i.name for i in parsed.watchlist.items], "watchlist name")
 
     _check_unique([f.properties.slug for c in parsed.areas for f in c.features], "area slug")
     if parsed.nodes:
@@ -355,6 +360,35 @@ def _load_adjacency(session: Session, adjacency: AdjacencyFile) -> int:
     return len(adjacency.sectors)
 
 
+def _load_watchlist(session: Session, watchlist: WatchlistFile) -> int:
+    slugs = [i.slug for i in watchlist.items]
+    gone = select(WatchlistItem.id).where(WatchlistItem.slug.not_in(slugs))
+    session.execute(update(Seizure).where(Seizure.chemical_id.in_(gone)).values(chemical_id=None))
+    session.execute(delete(WatchlistItem).where(WatchlistItem.slug.not_in(slugs)))
+    for item in watchlist.items:
+        values = {
+            "slug": item.slug,
+            "name": item.name,
+            "aliases": item.aliases,
+            "cas_number": item.cas,
+            "hs_code": item.hs,
+            "hs_specific": item.hs_specific,
+            "control_status": item.control,
+            "role": item.role,
+            "notes": item.notes,
+            "sources": [c.model_dump(mode="json") for c in item.sources],
+        }
+        stmt = insert(WatchlistItem).values(**values)
+        session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[WatchlistItem.slug],
+                set_={k: stmt.excluded[k] for k in values if k != "slug"}
+                | {"updated_at": func.now()},
+            )
+        )
+    return len(watchlist.items)
+
+
 def load_reference(session: Session, ref_dir: Path) -> LoadReport:
     """Validate everything first, then write in the caller's transaction."""
     parsed, skipped = parse_reference_dir(ref_dir)
@@ -368,13 +402,15 @@ def load_reference(session: Session, ref_dir: Path) -> LoadReport:
         report.actors, report.aliases = _load_actors(session, parsed.actors)
     if parsed.adjacency:
         report.adjacency = _load_adjacency(session, parsed.adjacency)
+    if parsed.watchlist:
+        report.watchlist = _load_watchlist(session, parsed.watchlist)
     return report
 
 
 def table_counts(session: Session) -> dict[str, int]:
     return {
         model.__tablename__: session.scalar(select(func.count()).select_from(model)) or 0
-        for model in (Source, ReferenceArea, Node, Actor, ActorAlias)
+        for model in (Source, ReferenceArea, Node, Actor, ActorAlias, WatchlistItem)
     }
 
 
@@ -391,13 +427,15 @@ def main() -> int:
     for name in report.skipped_files:
         log.warning("skipped missing reference file: %s", name)
     log.info(
-        "loaded %d sources, %d areas, %d nodes, %d actors, %d aliases, %d adjacency; totals %s",
+        "loaded %d sources, %d areas, %d nodes, %d actors, %d aliases, %d adjacency, "
+        "%d watchlist; totals %s",
         report.sources,
         report.areas,
         report.nodes,
         report.actors,
         report.aliases,
         report.adjacency,
+        report.watchlist,
         counts,
     )
     return 0

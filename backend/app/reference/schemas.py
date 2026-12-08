@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
-from app.db.models import ACTOR_TYPES, NODE_TYPES
+from app.db.models import ACTOR_TYPES, NODE_TYPES, WATCHLIST_ROLES
 
 
 class Citation(BaseModel):
@@ -200,3 +200,45 @@ class AdjacencyFile(BaseModel):
     sectors: list[AdjacencyEntry]
 
     _cited = field_validator("sources")(_nonempty)
+
+
+# --------------------------------------------------------------------------- watchlist
+
+
+class WatchlistEntry(BaseModel):
+    """A controlled chemical or a good TCOs procure (PLAN.md decision 23).
+
+    ``hs`` is the HS subheading (``2933.37``) or heading (``8806``) as the cited source prints
+    it; ``hs_specific`` says whether that code names the item itself or is a basket.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=64)
+    name: str = Field(min_length=2, max_length=256)
+    aliases: list[str] = Field(default_factory=list)
+    role: str
+    cas: str | None = Field(default=None, pattern=r"^\d{2,7}-\d{2}-\d$")
+    hs: str | None = Field(default=None, pattern=r"^\d{4}(\.\d{2})?$")
+    hs_specific: bool = False
+    control: str | None = Field(default=None, max_length=128)
+    notes: str | None = None
+    sources: Cited
+
+    _cited = field_validator("sources")(_nonempty)
+
+    @field_validator("role")
+    @classmethod
+    def _known_role(cls, v: str) -> str:
+        if v not in WATCHLIST_ROLES:
+            raise ValueError(f"unknown role {v!r}; expected one of {WATCHLIST_ROLES}")
+        return v
+
+
+class WatchlistFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = 1
+    # YAML anchors for shared citations; entries repeat them through aliases.
+    citations: dict[str, Citation] = Field(default_factory=dict)
+    items: list[WatchlistEntry]
