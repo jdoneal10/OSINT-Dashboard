@@ -234,6 +234,11 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
   - **Methods:** reported smuggling methods by corridor over time, such as tunnels, maritime and semi-submersible routes, drone deliveries and cargo concealment (produce, buses, tractor-trailers).
   - **TCO action against security forces,** as threat activity: attacks, blockades and drone strikes by target category and location at the source's precision. Never the units, positions or response (hard rule 4).
   - **Displacement pairs:** when one node's share falls, which neighbors' shares rise in the same window, so a decline is read as possible displacement rather than success (CLAUDE.md analytic standards).
+  - **Built 2026-12-07** (`app.analytics.routes`, `GET /routes/indicators`):
+    - **Families:** share of flow per node for CBP seizure events by drug (ports by field office; between ports by sector, with weight shares alongside), CBP encounters, ACLED armed-group attacks on state forces by Mexican state, and news seizures counted once (too short for change points until it has a year).
+    - **Method:** penalized mean-shift change points (segments of 6 or more months, shifts of 5 or more points of share) and displacement pairs.
+    - **On 2019–2026 data:** event shares moved about half as often as weight shares; the attack series places a Sinaloa rise in August 2024, about when the Sinaloa Cartel's internal war began.
+    - **Not yet built:** smuggling methods by corridor, which need a methods field in extraction (a prompt version and a Batch re-extraction; owner's call).
   - **Out of scope (hard rule 4):** checkpoints, bases, patrols and deployments of U.S. or partner forces, and any series that infers them. The dashboard shows that a route shifted and where flow went. Why it shifted, including enforcement, stays the owner's analysis outside the dashboard.
 - Precursor panel and route view, with caveats shown in the UI
 
