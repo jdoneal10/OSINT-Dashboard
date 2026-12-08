@@ -13,7 +13,16 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Actor, Document, Event, Seizure, Source, actor_events
+from app.db.models import (
+    SEIZURE_CONCEALMENTS,
+    SEIZURE_CONVEYANCES,
+    Actor,
+    Document,
+    Event,
+    Seizure,
+    Source,
+    actor_events,
+)
 from app.enrich import extract
 from app.enrich.llm.client import Gateway
 from app.enrich.llm.schema import strict_schema
@@ -506,6 +515,7 @@ def test_prompt_states_seizure_rules() -> None:
         "S4. Precursor vs product",
         "S5. quantity and unit",
         "S6. seizure_date",
+        "S7. conveyance and concealment",
     ):
         assert rule in rules
     assert "unidentified drug" in rules
@@ -574,6 +584,25 @@ def test_reprioritize_backfills_stored_seizures(seeded: Session, doc_id: int) ->
     seeded.expire_all()
     assert seeded.scalars(select(Seizure.low_priority)).one() is True
     assert extract.reprioritize() == 0  # idempotent
+
+
+def test_seizure_methods_are_stored_and_not_stated_is_null(seeded: Session, doc_id: int) -> None:
+    payload = json.loads(json.dumps(GOOD))
+    hidden = _seizure("methamphetamine", 40, "kg") | {
+        "conveyance": "cargo_truck", "concealment": "among_legitimate_cargo"}  # fmt: skip
+    payload["seizures"] = [hidden, _seizure("cocaine", 8, "kg")]  # second omits both fields
+    _run(_resp(payload))
+    rows = seeded.execute(
+        select(Seizure.conveyance, Seizure.concealment).order_by(Seizure.source_key)
+    ).all()
+    assert [tuple(r) for r in rows] == [("cargo_truck", "among_legitimate_cargo"), (None, None)]
+
+
+def test_seizure_method_values_match_the_database() -> None:
+    assert set(extract.CONVEYANCES) - {"not_stated"} == set(SEIZURE_CONVEYANCES)
+    assert set(extract.CONCEALMENTS) - {"not_stated"} == set(SEIZURE_CONCEALMENTS)
+    # Rule 4: the rule names detection methods only to exclude them.
+    assert "Never how the authorities found it" in extract.RULES
 
 
 def test_omitted_nullable_and_list_fields_read_as_empty() -> None:

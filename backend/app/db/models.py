@@ -550,11 +550,26 @@ class WatchlistItem(TimestampMixin, Base):
     sources: Mapped[Citations] = mapped_column(default=list)
 
 
+# Smuggling methods as sources report them (extract-v16 rule S7; PLAN.md decision 21). Never
+# how authorities found an item. NULL means not stated.
+SEIZURE_CONVEYANCES = (
+    "tunnel", "semi_submersible", "go_fast_boat", "other_vessel", "shipping_container",
+    "cargo_truck", "passenger_vehicle", "bus", "rail", "light_aircraft", "drone",
+    "parcel_or_courier", "on_foot", "other",
+)  # fmt: skip
+SEIZURE_CONCEALMENTS = (
+    "hidden_compartment", "among_legitimate_cargo", "disguised_as_other_goods", "on_body",
+    "not_hidden",
+)  # fmt: skip
+
+
 class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     __tablename__ = "seizures"
     __table_args__ = (
         *provenance_table_args("seizures"),
         CheckConstraint("quantity IS NULL OR quantity >= 0", "quantity"),
+        _check_in("conveyance", SEIZURE_CONVEYANCES, "conveyance"),
+        _check_in("concealment", SEIZURE_CONCEALMENTS, "concealment"),
         _gist("seizures", "geom"),
     )
 
@@ -574,6 +589,8 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     # Owner's priority judgment (docs/framework/seizure-priority.md): small drug amounts and
     # contraband goods. A correct record, hidden from the feed by default like out-of-AOI.
     low_priority: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    conveyance: Mapped[str | None] = mapped_column(String(24))
+    concealment: Mapped[str | None] = mapped_column(String(32))
     # The same seizure reported by another document (app.enrich.seizure_groups; ADR 0017):
     # points at the group's first record. NULL marks the record that stands for the seizure.
     duplicate_of_id: Mapped[int | None] = mapped_column(

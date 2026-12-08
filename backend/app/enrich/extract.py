@@ -25,7 +25,7 @@ import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, get_args
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select, true
@@ -84,9 +84,11 @@ log = logging.getLogger(__name__)
 #     spreads, kept apart from events (ADR 0016 F8 and §4; PLAN.md decision 20)
 # v15: same instructions; the schema allows 20 events and 50 seizures (was 10 and 30).
 #     Roundup articles with 13 events and 40 seizures were quarantined (2026-12-07).
+# v16: seizure conveyance and concealment (rule S7): how traffickers moved and hid an item,
+#     never how authorities found it (PLAN.md decision 21, smuggling methods by corridor)
 #     `make reextract` would now queue v14 documents too; they need it only if they were
 #     quarantined, so run it with that in mind
-PROMPT_VERSION = "extract-v15"
+PROMPT_VERSION = "extract-v16"
 # The owner's labels are on v9, and v10 differs from it only in dates. The labeling top-up
 # and `make eval` stay on v9 until the owner moves them, and `make reextract` leaves v9
 # records alone: their dates are fixed by reviewed correction, not by replacing the records.
@@ -248,6 +250,21 @@ class ExtractedEvent(BaseModel):
 SeizureUnit = Literal["kg", "lb", "g", "l", "units", "pills", "packages", "doses", "other"]
 
 
+# How traffickers moved and hid a seized item (rule S7; PLAN.md decision 21). Never how the
+# authorities found it: inspections, scanners, dogs, checkpoints and patrols are not methods.
+Conveyance = Literal[
+    "tunnel", "semi_submersible", "go_fast_boat", "other_vessel", "shipping_container",
+    "cargo_truck", "passenger_vehicle", "bus", "rail", "light_aircraft", "drone",
+    "parcel_or_courier", "on_foot", "other", "not_stated",
+]  # fmt: skip
+Concealment = Literal[
+    "hidden_compartment", "among_legitimate_cargo", "disguised_as_other_goods", "on_body",
+    "not_hidden", "not_stated",
+]  # fmt: skip
+CONVEYANCES: tuple[str, ...] = get_args(Conveyance)
+CONCEALMENTS: tuple[str, ...] = get_args(Concealment)
+
+
 class ExtractedSeizure(BaseModel):
     seizure_date: str | None = Field(
         default=None, description="YYYY-MM-DD of the seizure itself, or null"
@@ -270,6 +287,12 @@ class ExtractedSeizure(BaseModel):
         "without a weight; 'units' for firearms, rounds, magazines and other counted items",
     )
     seizing_agency: str | None = Field(default=None, description="Agency or force, not a person")
+    conveyance: Conveyance = Field(
+        default="not_stated", description="Rule S7: how traffickers moved this item"
+    )
+    concealment: Concealment = Field(
+        default="not_stated", description="Rule S7: how traffickers hid this item"
+    )
     description: str
 
 
@@ -446,7 +469,9 @@ Mexico, Central America or the U.S. border region; human smuggling or migrant sm
 use of unmanned systems (rule 11) or criminal interaction with the electrical grid (rule 12); \
 threats to the border (rule 9); actions against criminal groups operating in the region (arrests, \
 prosecutions, extraditions, sanctions, designations), wherever they happen; seizures of drugs, \
-precursors, weapons or cash linked to the region; or U.S.-Mexico border context: border-security \
+precursors, weapons or cash linked to the region (a seizure or arrest in Mexico, Central America \
+or the border region counts even when no criminal group is named); or U.S.-Mexico border \
+context: border-security \
 policy, crossing and port-of-entry developments (closures, customs cooperation, trade-fraud \
 enforcement) and official border enforcement statistics (context only: no events, see rule 10). \
 Set it to false, with empty lists, for: ordinary politics, business, sport or entertainment; crime \
@@ -624,6 +649,24 @@ grenades, drones: unit units. Cash: the amount, unit units, with the currency in
    - No figure stated: quantity null, unit null (or "packages" per above). Never invent one.
 S6. seizure_date is the day of the seizure. If the text only gives the day it was \
 announced, use null.
+S7. conveyance and concealment: how the traffickers moved and hid this item, as the text \
+reports it. Never how the authorities found it: an inspection, scanner, dog, checkpoint, \
+patrol or tip is not a method and is never recorded here.
+   - conveyance: tunnel (cross-border or underground tunnel); semi_submersible; go_fast_boat \
+(lancha, panga, speedboat); other_vessel (fishing boat, cargo ship, yacht); \
+shipping_container (sea container at a port); cargo_truck (tractor-trailer, tráiler, box \
+truck, freight pickup); passenger_vehicle (car, SUV, pickup or motorcycle carrying \
+people); bus (any passenger or commercial bus, its luggage hold included, whether a \
+passenger or the driver carried the item); rail; light_aircraft (avioneta, ultralight, \
+helicopter); drone; parcel_or_courier (mail, paquetería, courier); on_foot (backpackers, \
+body carriers, pedestrians crossing); other (a stated means that fits none of these). \
+not_stated when the text does not say, or the item was found at a home, lab, warehouse, \
+field or stash site. One value per item: the means that carried it when it was seized.
+   - concealment: hidden_compartment (doble fondo, modified tank, false wall, a built or \
+altered space); among_legitimate_cargo (inside produce, furniture or another commercial \
+load); disguised_as_other_goods (labeled or packed as something else); on_body (taped to or \
+worn by a person); not_hidden (in plain view, or in ordinary bags, suitcases, boxes or a \
+cooler with nothing to disguise it); not_stated.
 
 SEIZURE SUBSTANCES
 fentanyl; methamphetamine; cocaine; heroin; marijuana; opium gum; unidentified drug; \
@@ -963,6 +1006,8 @@ def store_extraction(
             unit=s.unit,
             low_priority=seizure_low_priority(s.substance, quantity, s.unit),
             seizing_agency=s.seizing_agency,
+            conveyance=None if s.conveyance == "not_stated" else s.conveyance,
+            concealment=None if s.concealment == "not_stated" else s.concealment,
             node_id=geo.node_id if geo else None,
             country_iso3=geo.country_iso3 if geo else None,
             in_aoi=in_aoi(s.location.country, s.location.state),
@@ -1299,7 +1344,7 @@ DRONE_TEXT_PATTERN = (
 )
 
 
-def mark_for_reextraction(*, drones_only: bool = False) -> int:
+def mark_for_reextraction(*, drones_only: bool = False, seizures_only: bool = False) -> int:
     """Queue documents Haiku processed under an older prompt version (a backfill; batched).
 
     Covers documents it extracted and documents it judged not relevant. Documents whose
@@ -1307,7 +1352,8 @@ def mark_for_reextraction(*, drones_only: bool = False) -> int:
     skipped: re-extraction would replace those records, and their labels must keep judging
     the version they were made on. So are documents marked by ``mark_corrected``.
     ``drones_only`` limits the queue to documents whose title or text matches
-    ``DRONE_TEXT_PATTERN`` (the extract-v14 carrier and claim backfill).
+    ``DRONE_TEXT_PATTERN`` (the extract-v14 carrier and claim backfill); ``seizures_only``
+    to documents with a stored seizure (the extract-v16 smuggling-method backfill).
     """
     corrected = select(Annotation.target_id).where(
         Annotation.target_table == "documents", Annotation.body.startswith(CORRECTED)
@@ -1324,6 +1370,9 @@ def mark_for_reextraction(*, drones_only: bool = False) -> int:
         docs = session.scalars(
             select(Document).where(
                 text.op("~*")(DRONE_TEXT_PATTERN) if drones_only else true(),
+                Document.id.in_(select(seizure_documents.c.document_id))
+                if seizures_only
+                else true(),
                 Document.pipeline_status.in_(("extracted", "filtered_out")),
                 Document.prompt_version.is_not(None),  # Haiku has seen it
                 Document.prompt_version.not_in((PROMPT_VERSION, LABELED_VERSION)),
@@ -1365,6 +1414,11 @@ def main(argv: list[str] | None = None) -> int:
         help="with --reextract: only documents about drones or other unmanned systems",
     )
     parser.add_argument(
+        "--seizures-only",
+        action="store_true",
+        help="with --reextract: only documents with a stored seizure (extract-v16 methods)",
+    )
+    parser.add_argument(
         "--reprioritize",
         action="store_true",
         help="recompute seizure priority from the owner's thresholds (local, free)",
@@ -1373,7 +1427,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.reprioritize:
         print(f"Updated priority on {reprioritize()} seizure(s).")
     if args.reextract:
-        n = mark_for_reextraction(drones_only=args.drones_only)
+        n = mark_for_reextraction(drones_only=args.drones_only, seizures_only=args.seizures_only)
         print(f"Queued {n} document(s); the pipeline batches them.")
     return 0
 
