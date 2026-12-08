@@ -295,6 +295,9 @@ export interface SeizureRecord {
   in_aoi: boolean
   /** Small drug amount or contraband (owner priority framework); hidden from the feed by default. */
   low_priority: boolean
+  /** How traffickers moved and hid the item, as reported (extract-v16 rule S7); null: not stated. */
+  conveyance?: string | null
+  concealment?: string | null
   confidence: number | null
   credibility: number | null
   llm_model: string | null
@@ -857,4 +860,59 @@ export interface InfrastructureCategory {
   category: string
   sites: number
   major: number
+}
+
+// ---------------------------------------------------------------- Phase 4: precursors (ADR 0019)
+
+export interface WatchlistItemOut {
+  slug: string
+  name: string
+  role: string
+  ir: number
+  cas_number: string | null
+  control_status: string | null
+  notes: string | null
+  sources: { title: string; publisher: string; url: string; accessed: string; note?: string }[]
+}
+
+export interface PrecursorCode {
+  hs_code: string
+  hs_specific: boolean
+  roles: string[]
+  items: WatchlistItemOut[]
+  mexico_reports: boolean
+  mirror_reports: string[]
+  mirror_gap: boolean
+  last_period: string | null
+  mexico_last_12m_usd: number | null
+}
+
+export interface TradeSeries {
+  name: string
+  values: (number | null)[]
+}
+
+export interface PrecursorTrade {
+  hs_code: string
+  measure: 'usd' | 'kg'
+  unit: string
+  periods: string[]
+  imports_by_partner: TradeSeries[]
+  mexico_total: TradeSeries
+  mirror: TradeSeries[]
+  gaps: {
+    year: number
+    partner: string
+    mexico_reported: number | null
+    partner_reported: number | null
+  }[]
+  seizures: {
+    id: number
+    date: string
+    substance: string
+    quantity: number | null
+    unit: string | null
+    state: string | null
+  }[]
+  notices: string[]
 }

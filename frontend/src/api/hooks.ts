@@ -370,3 +370,18 @@ export const useInfrastructureCategories = (enabled: boolean) =>
     enabled,
     staleTime: Infinity,
   })
+
+export const usePrecursorCodes = () =>
+  useQuery({
+    queryKey: ['precursors', 'codes'],
+    queryFn: ({ signal }) => api.precursorCodes({ signal }),
+    staleTime: 10 * 60 * 1000,
+  })
+
+export const usePrecursorTrade = (params: Record<string, unknown>, enabled: boolean) =>
+  useQuery({
+    queryKey: ['precursors', 'trade', params],
+    queryFn: ({ signal }) => api.precursorTrade(params, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+  })

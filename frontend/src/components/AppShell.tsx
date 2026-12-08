@@ -8,6 +8,7 @@ const NAV = [
   { to: '/priority', label: 'UxS & electricity', end: false },
   { to: '/patterns', label: 'Emerging patterns', end: false },
   { to: '/border', label: 'Border panel', end: false },
+  { to: '/precursors', label: 'Precursors', end: false },
   { to: '/threats', label: 'Border threats', end: false },
   { to: '/news', label: 'News feed', end: false },
   { to: '/persons', label: 'People', end: false },

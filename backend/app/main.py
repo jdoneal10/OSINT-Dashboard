@@ -27,6 +27,7 @@ from app.api import (
     llm,
     patterns,
     persons,
+    precursors,
     priority,
     reference,
     route_indicators,
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
         claims,
         snapshots,
         route_indicators,
+        precursors,
     ):
         app.include_router(module.router)
     return app

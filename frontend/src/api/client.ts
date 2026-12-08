@@ -28,6 +28,8 @@ import type {
   LabelQueue,
   LabelRecord,
   MetricSeries,
+  PrecursorCode,
+  PrecursorTrade,
   MonthCount,
   MunicipalityProps,
   NodeProps,
@@ -119,6 +121,9 @@ export const api = {
   deleteClaim: (id: number) => sendJson<undefined>('DELETE', `/claims/${id}`),
   infrastructure: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<InfrastructureCollection>(`/reference/infrastructure${toQuery(params)}`, init),
+  precursorCodes: (init?: RequestInit) => getJson<PrecursorCode[]>('/precursors/codes', init),
+  precursorTrade: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<PrecursorTrade>(`/precursors/trade${toQuery(params)}`, init),
   infrastructureCategories: (init?: RequestInit) =>
     getJson<InfrastructureCategory[]>('/reference/infrastructure/categories', init),
   snapshots: (init?: RequestInit) => getJson<SnapshotSummary[]>('/snapshots', init),
