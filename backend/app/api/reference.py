@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import cast, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import NODE_TYPES, Node, ReferenceArea
+from app.db.models import NODE_TYPES, InfrastructureSite, Node, ReferenceArea
 from app.db.session import get_session
 
 router = APIRouter(prefix="/reference", tags=["reference"])
@@ -167,3 +167,91 @@ def adjacency(session: Annotated[Session, Depends(get_session)]) -> list[Adjacen
         )
         for n in rows
     ]
+
+
+# --------------------------------------------------------------------------- infrastructure
+
+# Below this zoom only major sites are sent (substations, plants, refineries, pipelines, ports,
+# dams...); power towers and poles alone are over half a million points (ADR 0018).
+INFRA_DENSE_ZOOM = 10.0
+INFRA_LIMIT_MAX = 20000
+INFRA_ATTRIBUTION = (
+    "Infrastructure: © OpenStreetMap contributors (ODbL); NGA GeoNames; compiled by PiX"
+)
+
+
+class InfrastructureCollection(FeatureCollection):
+    truncated: bool
+    attribution: str = INFRA_ATTRIBUTION
+
+
+class InfrastructureCategory(BaseModel):
+    category: str
+    sites: int
+    major: int
+
+
+def _bbox(value: str | None) -> tuple[float, float, float, float] | None:
+    if not value:
+        return None
+    try:
+        w, s_, e, n = (float(v) for v in value.split(","))
+    except ValueError:
+        return None
+    return w, s_, e, n
+
+
+@router.get("/infrastructure", response_model=InfrastructureCollection)
+def infrastructure(
+    session: Annotated[Session, Depends(get_session)],
+    bbox: Annotated[str | None, Query(description="minLon,minLat,maxLon,maxLat")] = None,
+    category: Annotated[list[str] | None, Query()] = None,
+    zoom: Annotated[float, Query(ge=0, le=24)] = 0,
+    limit: Annotated[int, Query(ge=1, le=INFRA_LIMIT_MAX)] = 5000,
+) -> InfrastructureCollection:
+    """Mapped infrastructure points in view (ADR 0018): major sites only below
+    ``INFRA_DENSE_ZOOM``, every site above it. Security-force positions are never stored."""
+    point = cast(InfrastructureSite.geom, Geometry)
+    stmt = select(InfrastructureSite, func.ST_X(point), func.ST_Y(point)).order_by(
+        InfrastructureSite.major.desc(), InfrastructureSite.id
+    )
+    box = _bbox(bbox)
+    if box:
+        stmt = stmt.where(func.ST_Intersects(point, func.ST_MakeEnvelope(*box, 4326)))
+    if category:
+        stmt = stmt.where(InfrastructureSite.category.in_(category))
+    if zoom < INFRA_DENSE_ZOOM:
+        stmt = stmt.where(InfrastructureSite.major.is_(True))
+    rows = session.execute(stmt.limit(limit + 1)).all()
+    return InfrastructureCollection(
+        truncated=len(rows) > limit,
+        features=[
+            Feature(
+                id=str(site.id),
+                geometry={"type": "Point", "coordinates": [round(x, _PRECISION),
+                                                           round(y, _PRECISION)]},
+                properties={
+                    "id": site.id, "name": site.name, "feature": site.feature,
+                    "subtype": site.subtype, "category": site.category, "major": site.major,
+                    "origin": site.origin, "source_url": site.source_url,
+                },
+            )
+            for site, x, y in rows[:limit]
+        ],
+    )  # fmt: skip
+
+
+@router.get("/infrastructure/categories", response_model=list[InfrastructureCategory])
+def infrastructure_categories(
+    session: Annotated[Session, Depends(get_session)],
+) -> list[InfrastructureCategory]:
+    rows = session.execute(
+        select(
+            InfrastructureSite.category,
+            func.count(),
+            func.count().filter(InfrastructureSite.major.is_(True)),
+        )
+        .group_by(InfrastructureSite.category)
+        .order_by(func.count().desc())
+    ).all()
+    return [InfrastructureCategory(category=c, sites=n, major=m) for c, n, m in rows]

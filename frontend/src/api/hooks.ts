@@ -248,6 +248,29 @@ export const usePatternCandidates = (params: Record<string, unknown>) =>
     placeholderData: keepPreviousData,
   })
 
+/** Claims about how drone capability spreads (ADR 0016 §4), with the owner's controls. */
+export const useClaims = (params: Record<string, unknown>) =>
+  useQuery({
+    queryKey: ['claims', params],
+    queryFn: ({ signal }) => api.claims(params, { signal }),
+    placeholderData: keepPreviousData,
+  })
+
+export function useClaimActions() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: ['claims'] })
+  const dispute = useMutation({
+    mutationFn: ({ id, disputed, note }: { id: number; disputed: boolean; note?: string | null }) =>
+      api.disputeClaim(id, { disputed, note }),
+    onSuccess: refresh,
+  })
+  const remove = useMutation({
+    mutationFn: (id: number) => api.deleteClaim(id),
+    onSuccess: refresh,
+  })
+  return { dispute, remove }
+}
+
 export const usePriorityElectricity = (params: Record<string, unknown>) =>
   useQuery({
     queryKey: ['priority', 'electricity', params],
@@ -312,3 +335,38 @@ export function usePersonMutations() {
     remove: useMutation({ mutationFn: (id: number) => api.deletePerson(id), onSuccess: refresh }),
   }
 }
+
+export const useSnapshots = () =>
+  useQuery({ queryKey: ['snapshots'], queryFn: ({ signal }) => api.snapshots({ signal }) })
+
+export const useSnapshot = (name: string) =>
+  useQuery({
+    queryKey: ['snapshots', name],
+    queryFn: ({ signal }) => api.snapshot(name, { signal }),
+    retry: false,
+  })
+
+export function useSaveSnapshotPng(name: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (png: Blob) => api.saveSnapshotPng(name, png),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['snapshots'] }),
+  })
+}
+
+export const useInfrastructure = (params: Record<string, unknown>, enabled: boolean) =>
+  useQuery({
+    queryKey: ['infrastructure', params],
+    queryFn: ({ signal }) => api.infrastructure(params, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60 * 1000,
+  })
+
+export const useInfrastructureCategories = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['infrastructure-categories'],
+    queryFn: ({ signal }) => api.infrastructureCategories({ signal }),
+    enabled,
+    staleTime: Infinity,
+  })

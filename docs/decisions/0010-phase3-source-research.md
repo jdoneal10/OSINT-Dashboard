@@ -144,3 +144,97 @@ Owner-approved ("start with rows 1 and 2 … we'll execute row three as well", 2
 - **Second topic, `uxs` (IR 8), Marginalia only.** Owner-approved the same day. Five English queries aimed at procurement, suppliers and training (IR 8 PIRs 3–5, the thinnest), with no GDELT terms: Spanish UxS news already arrives through the feeds, and GDELT already throttles this client.
 - **First runs (2026-11-28).** GDELT: the 13-phrase query was refused as too long, so terms now go out four at a time; the next run was deferred on 429s. Marginalia: the Spanish energy queries returned nothing relevant, so only English ones are kept. The English queries found the Tlaola crypto-farm coverage (4 leads) and, for UxS, analysis of cartel members learning FPV skills in Ukraine and of cartel drone use (Small Wars Journal and Defense News articles stored; GNET, ARES, War on the Rocks and The War Zone as leads). About nine in ten hits are noise, which costs review time, not money.
 - **Not changed.** No new destination beyond the Marginalia API host, which has had a `data-sources.md` row since 2026-11-13. Search results are discovery, not evidence: what is stored and graded is the outlet's article.
+
+## Amendment 6 (2026-12-03): news sitemaps for outlets without RSS
+GDELT refused about 40% of the 6-hour runs for the outlets it discovered ("429 after retries"), so their feeds kept missing runs. Six of them now read the news sitemap their robots.txt lists:
+- Proceso
+- Aristegui (served from `editorial.aristeguinoticias.com`)
+- El Imparcial
+- La Silla Rota
+- Eje Central
+- Infodefensa
+
+These are the outlets' own published discovery files. robots.txt is enforced on every request, and no host outside a registered feed's domain is contacted, so the outbound allowlist is unchanged.
+
+**How it works:**
+- A sitemap lists everything the outlet publishes. Entries are kept only if they fall in the window since the last successful run (two days at most) and carry a topic word in the title or URL slug: the GDELT terms, plus drones and the violence words headlines use. Only those articles are fetched, and the local relevance filter still decides afterwards.
+- The topic words were checked against the six live sitemaps on 2026-12-03. About 60 of roughly 540 daily articles pass. "Cartelera", "aseguradoras" and "desaparecer" are excluded.
+- Sitemap feeds run in the hourly `news-feeds` cycle. Each fetches the sitemap, at most five recently changed children of an index, and the on-topic articles.
+- The XML parser resolves no entities and makes no network calls.
+
+**Still on GDELT:**
+- OEM serves no valid sitemap.
+- Army Recognition's sitemap is a single 67,886-URL file, too heavy to fetch hourly.
+
+With two feeds plus the topic search left in the GDELT cycle, its spacing widens, which should reduce 429s further.
+
+**Not changed:** Milenio, Noroeste, Latinus and Energía Estratégica stay paused. All four publish sitemaps, so they could return the same way, but that is the owner's call.
+
+## Amendment 7 (2026-12-03): Infodron for IR 8
+The owner asked to add Infodron (`www.infodron.es`), Infodefensa's drone-focused sister site. It surfaced when Infodefensa's sitemap linked to it.
+- **Vetting:**
+  - robots.txt allows our client, ClaudeBot and anthropic-ai. It blocks GPTBot and Google-Extended, the same as Infodefensa, which was admitted on 2026-11-20. ADR 0004's exclusion covers blocks on ClaudeBot or anthropic-ai, because those decline Claude processing.
+  - The aviso legal bars unauthorized reproduction, distribution or transformation, which is handled under the ADR 0004 private-research policy. It has no clause on scraping, automated access or AI.
+- **Access:** the RSS feed `/feed/all` (titles only, so article pages are fetched) runs in the hourly cycle. Reliability C, as for the other drone trade press.
+- **Expected yield:** low, about 50 items a month, mostly global drone and counter-drone news. It adds diffusion context for PIRs 2 and 7 (platforms, tactics and supply moving from other theaters). The local filter drops what isn't about criminal use, and hard rule 4 keeps security-force capability out.
+- **Outbound:** a new host, so `data-sources.md` has its row first. The allowlist picks it up from the active feed.
+
+## Amendment 8 (2026-12-04): Milenio and Noroeste back through their sitemaps
+The owner asked to bring back Milenio and Noroeste, both paused on 2026-11-24 because GDELT indexes none of their articles.
+- **Discovery:** both now read the news sitemap their robots.txt lists. For Milenio that's the Google News index (two current files). For Noroeste it's `sitemapforgoogle.xml`.
+- **How it runs:** the same method as amendment 6. Entries since the last success, a topic word in the title or slug, the outlet's own host only, in the hourly cycle.
+- **Robots:** rechecked 2026-12-04. Both allow our client, ClaudeBot and anthropic-ai.
+- **Terms:** unchanged from the original vetting. Milenio stays under the ADR 0004 accepted-risk policy. Noroeste is personal, non-commercial use, handled like Ríodoce.
+- **First runs:** two-day lookback. Milenio stored 85 articles (about 470 published a day, 33 on topic). Noroeste stored 33 (about 117 a day, 21 on topic: Mazatlán violence, an explosive attack on a bar, extortion). Full text came through for both, averaging about 2,900 characters.
+- **Coverage:** Noroeste adds a second Sinaloa newsroom alongside Línea Directa.
+- **Still paused:** Latinus and Energía Estratégica.
+
+## Amendment 9 (2026-12-04): Latinus back; Energía Estratégica stays paused
+The owner asked to bring back the last two paused GDELT outlets.
+
+**Latinus:**
+- Reactivated through `latinus.us/sitemaps/news.xml`, the news file in the sitemap index its robots.txt lists, using the amendment 6 method.
+- Robots rechecked 2026-12-04: our client, ClaudeBot and anthropic-ai are allowed. No terms page.
+- The first run stored 26 articles with full text (about 85 published a day, about 13 on topic).
+
+**Energía Estratégica stays paused.** Neither discovery method works:
+- **Sitemaps:** five files of about 6 MB each, 30,000 URLs in all. Each article is listed three times (Spanish, English, Portuguese), and the last-modified dates are rewritten in bulk, so thousands of entries look new every day. Fetching about 30 MB an hour would be impolite, and the dates can't bound a window.
+- **Other paths:** no RSS (`/feed` redirects to a 404), and no Mexico section page.
+- **Coverage:** its front page is renewable-energy and auction news from across Latin America, with little on electricity theft, so IR 9 loses little.
+
+**What would bring it back:** an HTML listing of the Spanish front page, which fetches every new note with no topic filter. That's about 20–40 pages a day for very few relevant items. It's the owner's call.
+
+## Amendment 10 (2026-12-04): topic-search leads reviewed; Defense News paused
+The owner reviewed the 188 waiting topic-search leads (amendment 5), from 140 sites.
+- **Dismissed:** 128 sites, as noise, one-off documents, unreliable or propaganda outlets, crypto aggregators, and twz.com (excluded 2026-11-20). Future hits on them are filed as dismissed automatically.
+
+**Vetted:** 12 sites, for robots.txt (our client, ClaudeBot, anthropic-ai), terms, feed and volume.
+- **Registered (RSS, hourly):**
+  - Mexico News Daily: B, about 5 a day, IR 9 coverage.
+  - Cronkite News: B, published under CC BY-SA 3.0.
+  - GNET: B, occasional cartel drone-warfare analysis.
+  - Covert Shores: C, single-analyst naval analysis including narco-submarines.
+  - EveryCRSReport: B, public-domain CRS reports. congress.gov itself blocks ClaudeBot and anthropic-ai and stays excluded; the owner chose the mirror knowing that.
+- **Not registered, left as leads:** CSIS (no RSS or sitemap, rare Mexico content; read by hand) and Public Safety Canada's listed terrorist entities (a designations source with no feed; it needs its own ADR and importer).
+- **Excluded:**
+  - War on the Rocks and the LA Times: robots.txt blocks ClaudeBot.
+  - ARES: Cloudflare answers 403 to automated requests.
+  - DroneXL: its terms bar harvesting content to "train or feed artificial intelligence models" without written permission.
+  - C4ISRNET: its terms prohibit "scraping, data mining".
+  - The owner is asking DroneXL and C4ISRNET for written permission. Either would be recorded here, as DroneLife's was (amendment 2).
+
+**Defense News paused.** It was registered on 2026-11-20 on the owner's authorization because its terms page rendered only with JavaScript.
+- The server-rendered terms (`/m/terms-of-services/`) are Sightline Media Group's, shared with C4ISRNET. They list "scraping, data mining" among prohibited activities.
+- Hard rule 5 applies, so the feed is paused until the publisher gives written permission. The 81 stored articles are kept.
+
+## Amendment 11 (2026-12-05): DroneXL and Sightline Media written permission
+On 2026-12-05 the owner reported that **DroneXL** and **Sightline Media Group** (publisher of C4ISRNET and Defense News) each replied with explicit permission to scrape and harvest their content for this AI-enabled project. The replies came to the owner directly, as DroneLife's did (amendment 2). Their terms' bars on automated harvesting and on feeding AI, and on "scraping, data mining" (amendment 10), are therefore lifted for this project.
+
+- **DroneXL** (`dronexl.co`) is registered: RSS (`/feed.xml`), about 10 items a day, mostly drone news including cartel FPV and anti-drone coverage. Reliability C, as for the other drone trade press.
+- **C4ISRNET** is registered: RSS (`/feed/`), about one item a day. Reliability B, as for Defense News.
+- **Defense News** is resumed: back to active after its pause on 2026-12-04. Its 81 earlier articles were kept.
+
+**Unchanged:**
+- robots.txt and our rate limits still apply to all three.
+- Hard rule 4 still applies to defense press: security-force capability reporting is never recorded (extraction rule 10 and the government-drone check).
+- If either publisher's reply set conditions (attribution wording, request limits), they are recorded here when the owner passes them on.

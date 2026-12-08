@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.db.models import (
     UXS_ACTIVITIES,
     UXS_CAPABILITIES,
+    UXS_CARRIERS,
     UXS_MISSIONS,
     UXS_PAYLOADS,
     UXS_PLATFORMS,
@@ -21,7 +22,14 @@ from app.db.models import (
     UxsClassification,
 )
 from app.enrich import acled_uxs
-from app.enrich.extract import UxsActivity, UxsCapability, UxsMission, UxsPayload, UxsPlatform
+from app.enrich.extract import (
+    UxsActivity,
+    UxsCapability,
+    UxsCarrier,
+    UxsMission,
+    UxsPayload,
+    UxsPlatform,
+)
 from app.enrich.llm.client import Gateway
 from app.enrich.llm.schema import strict_schema
 from tests.test_acled_grid import Fake, _resp
@@ -68,6 +76,7 @@ def test_categories_match_the_framework_lists() -> None:
     assert get_args(UxsMission) == UXS_MISSIONS
     assert get_args(UxsPayload) == UXS_PAYLOADS
     assert get_args(UxsCapability) == UXS_CAPABILITIES
+    assert get_args(UxsCarrier) == UXS_CARRIERS
     strict_schema(acled_uxs.UxsVerdict)  # the API's strict format accepts it
 
 
@@ -196,5 +205,54 @@ def test_v4_verdicts_stay_current_and_only_capability_notes_requeue_on_request(
     assert acled_uxs.run_uxs(gateway=Gateway(fake))["done"] == 1
     session.expire_all()
     assert session.get_one(Event, multi.id).uxs_capabilities == ["coordinated_multi_uxs"]
-    assert session.get_one(UxsClassification, multi.id).prompt_version == "uxs-v5"
+    assert session.get_one(UxsClassification, multi.id).prompt_version == acled_uxs.PROMPT_VERSION
     assert acled_uxs.requeue_capabilities(session, apply=False) == []
+
+
+def test_older_verdicts_stay_current_and_only_carrier_notes_requeue_on_request(
+    acled: dict[str, int], session: Session
+) -> None:
+    # ADR 0016 F8: uxs-v6 adds carriers without a blanket re-run; any activity can carry one.
+    src = session.scalars(select(Source).where(Source.slug == "acled")).one()
+    bought = Event(source_id=src.id, source_key="SYN6", retrieved_at=NOW,
+                   event_date=dt.date(2026, 11, 6), event_type="Strategic developments",
+                   description="SYNTHETIC. Police seized drones and fiber-optic spools a "
+                   "criminal group had purchased abroad in Pueblo Sintético.",
+                   attributes={})  # fmt: skip
+    session.add(bought)
+    session.commit()
+    seizure = DETAIL | {"activity": "recovery_or_seizure", "missions": [], "payloads": []}
+    acled_uxs.run_uxs(gateway=Gateway(Fake(
+        _resp(verdict(uxs=seizure, evidence="seized drones and fiber-optic spools")),
+        _resp(verdict(uxs=DETAIL, evidence="used drones to launch explosives")),
+        _resp(verdict()), _resp(verdict()),
+    )))  # fmt: skip
+    session.execute(update(UxsClassification).values(prompt_version="uxs-v5"))
+    session.commit()
+    assert list(session.scalars(acled_uxs.candidates())) == []  # v5 is still current
+    assert acled_uxs.requeue_capabilities(session, apply=False) == []  # v5 read capabilities
+
+    listed = acled_uxs.requeue(session, acled_uxs.carrier_candidates(), apply=False)
+    assert [key for _, key, _ in listed] == ["SYN6"]  # the attack note carries no carrier term
+    acled_uxs.requeue(session, acled_uxs.carrier_candidates(), apply=True)
+    session.commit()
+    assert list(session.scalars(acled_uxs.candidates())) == [bought.id]
+
+    detail = seizure | {"carriers": ["procurement_or_components"]}
+    fake = Fake(_resp(verdict(uxs=detail, evidence="seized drones and fiber-optic spools")))
+    assert acled_uxs.run_uxs(gateway=Gateway(fake))["done"] == 1
+    session.expire_all()
+    assert session.get_one(Event, bought.id).uxs_carriers == ["procurement_or_components"]
+    assert session.get_one(Event, acled["attack"]).uxs_carriers == []
+    assert acled_uxs.requeue(session, acled_uxs.carrier_candidates(), apply=False) == []
+
+
+def test_a_security_forces_drone_verdict_is_dropped(
+    acled: dict[str, int], session: Session
+) -> None:
+    """Hard rule 4: the police drone in the notes never becomes a uxs record."""
+    fake = Fake(_resp(verdict(uxs=DETAIL, evidence="State police used a drone")))
+    assert acled_uxs.call_one(Gateway(fake), acled["police"]) == "done"
+    session.expire_all()
+    assert session.get_one(Event, acled["police"]).uxs_activity is None
+    assert session.get_one(UxsClassification, acled["police"]).evidence is None

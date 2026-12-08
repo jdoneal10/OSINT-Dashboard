@@ -60,7 +60,7 @@ docs/            architecture.md, data-sources.md, decisions/ (ADRs)
 - `make setup` — install backend (uv) and frontend (npm) deps and the pre-commit hooks
 - `make dev` — start db, api, worker, web (db in Docker; api/worker/web native via honcho; ADR 0001)
 - `make seed` — load cited reference data from `data/reference/` (idempotent)
-- `make basemap` — one-time local Protomaps extract into `data/basemap/` (gitignored, ~1.1 GB at z13)
+- `make basemap` — local Protomaps extract of the Phase 1–2 AOI (U.S. border states and all of Mexico) into `data/basemap/` (gitignored, ~1.8 GB at z13); `DRY_RUN=1` prints the size first
 - `make db-down` / `make db-reset` — stop PostGIS / destroy and recreate its volume (asks first)
 - `make db-migrate` — `uv run alembic upgrade head`
 - `make test` — backend + frontend tests
@@ -71,6 +71,7 @@ docs/            architecture.md, data-sources.md, decisions/ (ADRs)
 - `make ingest SOURCE=designations` — OFAC SDN (regional programs) and Federal Register FTO/SDGT notices
 - `make ingest SOURCE=sesnsp FILE=path` — SESNSP municipal crime file (manual download; automated access is blocked)
 - `make ingest SOURCE=pixtoday FILE=path` — PiX events export (owner download; robots.txt blocks fetching); one document per X post, rule-4 rows dropped (ADR 0010 amendment 4)
+- `make ingest SOURCE=infrastructure FILE=path` — PiX infrastructure export (owner download; OpenStreetMap and NGA GeoNames points); security-force positions dropped at import (ADR 0018); feeds the operational map's Infrastructure layer
 - `make ingest SOURCE=acled-weekly FILE=path` — ACLED weekly aggregate workbook (owner download); joined with ACLED events into one weekly series (ADR 0011)
 - `make ingest SOURCE=search PROVIDER=gdelt|marginalia [TOPIC=energy]` — topic search from `data/reference/search_queries.yaml` (framework taxonomy); hits on registered feed sites are fetched, others kept as leads and never fetched (ADR 0010 amendment 5). The worker runs GDELT in the `news-gdelt` cycle and Marginalia daily at 14:30 UTC
 - `cd backend && uv run python -m app.ingest.search leads [--all]` / `dismiss DOMAIN` — review the sites topic search found before registering any as a feed
@@ -79,13 +80,17 @@ docs/            architecture.md, data-sources.md, decisions/ (ADRs)
 - `cd backend && uv run python -m app.core.secrets set ACLED_USERNAME` — store a secret in Keychain (owner runs this; never pass secrets on the command line)
 - `cd backend && uv run python -m app.enrich.actors --rebuild` — re-run actor normalization over all events
 - `cd backend && uv run python -m app.enrich.llm.check` — verify the stored Anthropic key (free Models API call; never prints the key)
-- `make pipeline [STAGE=...]` — enrichment pass: dedupe, local filter, Haiku extract, cluster/Admiralty, Sonnet analyze
+- `make pipeline [STAGE=...]` — enrichment pass: dedupe, local filter, Haiku extract, cluster/Admiralty, seizure groups, Sonnet analyze
+- `make pipeline STAGE=seizures` or `cd backend && uv run python -m app.enrich.seizure_groups [--rebuild]` — group seizure records that report the same seizure (ADR 0017); the pipeline regroups the last 30 days each pass, `--rebuild` regroups everything. Totals count only records with `duplicate_of_id IS NULL`
 - `cd backend && uv run python -m app.enrich.person_repair [--apply]` — re-apply the person safeguards and match keys to stored records (reports only without `--apply`; ADR 0013 amendment 1)
 - `make pipeline STAGE=grid` or `cd backend && uv run python -m app.enrich.acled_grid [--sample N]` — ACLED grid pass: classify ACLED notes about the grid or fuel theft into grid-interaction kinds and indicators (ADR 0014); a backlog goes to the Batch API; `--sample` classifies N now and prints the verdicts
-- `make pipeline STAGE=uxs` or `cd backend && uv run python -m app.enrich.acled_uxs [--sample N]` — ACLED UxS pass: classify ACLED notes about drones and other unmanned systems into the UxS fields (ADR 0009 amendment 1); a backlog goes to the Batch API; `--sample` classifies N now and prints the verdicts; `--requeue-capabilities [--apply]` lists, or queues, the older verdicts whose notes may report ladder rungs 6–8 (ADR 0009 amendment 2)
-- `make reextract` — queue documents extracted under an older prompt version (except `extract-v9`, the labeled one, and hand-corrected documents; ADR 0004 amendment 2); the next pipeline run submits them as one Batch API job (50% price)
+- `make pipeline STAGE=uxs` or `cd backend && uv run python -m app.enrich.acled_uxs [--sample N]` — ACLED UxS pass: classify ACLED notes about drones and other unmanned systems into the UxS fields (ADR 0009 amendment 1); a backlog goes to the Batch API; `--sample` classifies N now and prints the verdicts; `--requeue-capabilities [--apply]` lists, or queues, the older verdicts whose notes may report ladder rungs 6–8 (ADR 0009 amendment 2); `--requeue-carriers [--apply]` does the same for diffusion-carrier evidence (ADR 0016 F8)
+- `make reextract [DRONES=1]` — queue documents extracted under an older prompt version (except `extract-v9`, the labeled one, and hand-corrected documents; ADR 0004 amendment 2); the next pipeline run submits them as one Batch API job (50% price). `DRONES=1` queues only documents about drones or other unmanned systems (the `extract-v14` carrier and claim backfill)
+- `cd backend && uv run python -m app.reports.drone_export [--start YYYY-MM-DD] [--end YYYY-MM-DD]` — news-derived drone records with citations as `data/exports/drone-records-<date>.csv` (gitignored); ACLED events are left out (ADR 0006). The Unmanned systems page has the same export (Export CSV)
 - `cd backend && uv run python -m app.reports.charts.demo_charts` — render notional samples of each INTSUM chart type to `data/chart_samples/` (gitignored)
+- `cd backend && uv run python -m app.analytics.infrastructure [--since YYYY-MM-DD] [--baseline N]` — share of fuel-theft, grid and drone events near mapped infrastructure against an ACLED baseline (lift; ADR 0018; local, no API calls)
 - `cd backend && uv run python -m app.analytics.patterns [--as-of YYYY-MM-DD]` — emerging-pattern candidates for IRs 8 and 9 (ADR 0015; local, no API calls); the worker runs it daily at 15:00 UTC. `--as-of` backtests: it prints what would have been flagged then and stores nothing
+- `cd backend && uv run python -m app.coding.pilot [--n 20] [--seed S] [--name pilot-YYYYMMDD]` — blind pilot packet for the drone coding scheme (ADR 0016): stratified draw registered in `coding_samples` so later draws exclude it; writes `pilot_coding.xlsx`, `pilot_texts.md`, `codebook.md` and `key.json` to `data/raw/coding/<name>/` (holds ACLED text: never commit or share)
 - `make eval [MODELS=qwen3:4b,gemma3:4b] [PROMPT=extract-v3]` — precision/filter-recall report from the owner's labels into `docs/evaluations/` (model comparison uses local Ollama only); the default prompt is the labeled `extract-v9`
 
 ## Engineering conventions

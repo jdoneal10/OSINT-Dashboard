@@ -8,6 +8,10 @@ database timed out while the Mac woke from sleep, and run 6241 stayed "running")
 of a run is retried for about a minute; if it still cannot be written it is kept in memory
 and retried by the worker's heartbeat (``flush_unfinished``). Each run records the process
 that started it, so the worker closes runs whose process has ended (``close_orphaned_runs``).
+
+A process id alone cannot tell a reboot (2026-12-03: a power cut left run 17951 "running";
+after the restart its old pid could belong to an unrelated process), so a run that started
+before the machine last booted is closed whatever its pid.
 """
 
 from __future__ import annotations
@@ -15,6 +19,9 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import os
+import re
+import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -211,17 +218,42 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def boot_time() -> dt.datetime | None:
+    """When this machine last booted (macOS ``kern.boottime``, Linux ``btime``), or None."""
+    try:
+        if sys.platform == "darwin":
+            out = subprocess.run(
+                ["/usr/sbin/sysctl", "-n", "kern.boottime"],
+                capture_output=True, text=True, timeout=5, check=True,
+            ).stdout  # fmt: skip
+            match = re.search(r"sec = (\d+)", out)
+            seconds = int(match.group(1)) if match else None
+        else:
+            with open("/proc/stat", encoding="ascii") as f:
+                seconds = next(int(x.split()[1]) for x in f if x.startswith("btime "))
+    except (OSError, subprocess.SubprocessError, StopIteration, ValueError):
+        return None
+    return dt.datetime.fromtimestamp(seconds, dt.UTC) if seconds else None
+
+
 def close_orphaned_runs() -> list[int]:
     """Close "running" rows whose process has ended, as errors (run when the worker starts).
 
     Rows from before the process was recorded (``pid`` NULL, migration 0021) are closed too:
-    their processes cannot be checked, and none of them is still running.
+    their processes cannot be checked, and none of them is still running. So are rows that
+    started before the last boot: their pid may since belong to an unrelated process.
     """
     now = dt.datetime.now(dt.UTC)
+    booted = boot_time()
     closed: list[int] = []
     with session_factory()() as session, session.begin():
         for run in session.scalars(select(IngestRun).where(IngestRun.status == "running")):
-            if run.pid is not None and (run.pid == os.getpid() or _alive(run.pid)):
+            before_boot = booted is not None and run.started_at < booted
+            if (
+                not before_boot
+                and run.pid is not None
+                and (run.pid == os.getpid() or _alive(run.pid))
+            ):
                 continue
             run.status, run.error, run.finished_at = "error", INTERRUPTED, now
             closed.append(run.id)

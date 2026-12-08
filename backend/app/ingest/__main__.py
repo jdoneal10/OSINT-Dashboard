@@ -9,6 +9,7 @@ make ingest SOURCE=acled-weekly FILE=...    # ACLED weekly aggregate workbook (A
 make ingest SOURCE=dataminr                 # First Alert digests in data/raw/dataminr/inbox/
 make ingest SOURCE=dataminr FILE=...        # one digest .txt from elsewhere (left in place)
 make ingest SOURCE=pixtoday FILE=...        # a PiX events export (owner download; ADR 0010)
+make ingest SOURCE=infrastructure FILE=...  # PiX infrastructure export (owner download; ADR 0018)
 make ingest SOURCE=search PROVIDER=gdelt    # topic search (or marginalia; ADR 0010 amdt 5)
 """
 
@@ -28,6 +29,7 @@ from app.ingest import (
     cbp,
     dataminr,
     designations,
+    infrastructure,
     news,
     pixtoday,
     search,
@@ -85,6 +87,13 @@ def _pixtoday(args: argparse.Namespace) -> int:
     return pixtoday.run_file(Path(args.file))
 
 
+def _infrastructure(args: argparse.Namespace) -> int:
+    if not args.file:
+        print("infrastructure imports an owner export: pass FILE=... (ADR 0018)")
+        return 2
+    return infrastructure.run_file(Path(args.file))
+
+
 INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "cbp": _cbp,
     "acled": _acled,
@@ -92,6 +101,7 @@ INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "dataminr": _dataminr,
     "news": _news,
     "pixtoday": _pixtoday,
+    "infrastructure": _infrastructure,
     "search": _search,
     "designations": lambda _args: designations.run_designations(),
     "sesnsp": _sesnsp,
@@ -104,7 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--since", type=dt.date.fromisoformat, help="YYYY-MM-DD (backfill start)")
     parser.add_argument(
         "--file",
-        help="import a manually downloaded file (cbp, sesnsp, acled-weekly, dataminr, pixtoday)",
+        help="import a manually downloaded file (cbp, sesnsp, acled-weekly, dataminr, pixtoday, "
+        "infrastructure)",
     )
     parser.add_argument(
         "--snapshot-date",

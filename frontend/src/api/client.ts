@@ -6,6 +6,8 @@ import type {
   ActorSummary,
   Adjacency,
   AreaProps,
+  Claim,
+  ClaimList,
   ClusterDetail,
   CrimeChoropleth,
   CrimeMethodology,
@@ -34,6 +36,11 @@ import type {
   PersonPage,
   PersonSummary,
   ReferenceCollection,
+  InfrastructureCategory,
+  InfrastructureCollection,
+  SavedPng,
+  Snapshot,
+  SnapshotSummary,
   SeizureSeries,
   SourceCount,
   ElectricitySummary,
@@ -105,6 +112,24 @@ export const api = {
     getJson<ElectricitySummary>(`/priority/electricity${toQuery(params)}`, init),
   patternCandidates: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<PatternCandidates>(`/patterns/candidates${toQuery(params)}`, init),
+  claims: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<ClaimList>(`/claims${toQuery(params)}`, init),
+  disputeClaim: (id: number, body: { disputed: boolean; note?: string | null }) =>
+    sendJson<Claim>('PUT', `/claims/${id}/dispute`, body),
+  deleteClaim: (id: number) => sendJson<undefined>('DELETE', `/claims/${id}`),
+  infrastructure: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<InfrastructureCollection>(`/reference/infrastructure${toQuery(params)}`, init),
+  infrastructureCategories: (init?: RequestInit) =>
+    getJson<InfrastructureCategory[]>('/reference/infrastructure/categories', init),
+  snapshots: (init?: RequestInit) => getJson<SnapshotSummary[]>('/snapshots', init),
+  snapshot: (name: string, init?: RequestInit) =>
+    getJson<Snapshot>(`/snapshots/${encodeURIComponent(name)}`, init),
+  saveSnapshotPng: (name: string, png: Blob) =>
+    getJson<SavedPng>(`/snapshots/${encodeURIComponent(name)}/png`, {
+      method: 'PUT',
+      headers: { Accept: 'application/json', 'Content-Type': 'image/png' },
+      body: png,
+    }),
   persons: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<PersonPage>(`/persons${toQuery(params)}`, init),
   person: (id: number, params: Record<string, unknown>, init?: RequestInit) =>

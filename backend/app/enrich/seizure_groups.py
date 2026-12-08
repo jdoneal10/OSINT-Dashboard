@@ -1,0 +1,247 @@
+"""Group seizure records that report the same seizure (ADR 0017).
+
+Seizures are extracted per document, so one seizure reported by four outlets was stored as four
+records (the 2026-12-02 Lázaro Cárdenas cocaine, for one). Records stay as extracted, each with
+its document and citation; a duplicate points at its group's first record with
+``duplicate_of_id``, and totals count only records where that is NULL.
+
+Two documents report the same seizure when they are in the same state (when both say) and
+within ``DAY_WINDOW`` days, and their items agree, item by item: same substance family, same
+unit, quantities within ``QTY_TOLERANCE``. Then:
+
+- one matching **distinctive** item is enough (a quantity few seizures share, such as 2.9 t of
+  cocaine or 171,800 L of fuel) if the documents are a day apart or share an event cluster;
+- otherwise **two or more** matching items are needed, and the documents' events must share a
+  corroboration cluster (``app.enrich.dedupe``).
+
+Small common lots ("1 rifle, 2 magazines") never link two documents on their own. Two items of
+the same document are never grouped together. Checked on 2026-12-04: 15 of 16 sampled document
+pairs were plainly the same seizure and the 16th plausibly so.
+
+    python -m app.enrich.seizure_groups            # regroup the last LOOKBACK_DAYS
+    python -m app.enrich.seizure_groups --rebuild  # regroup every seizure
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import logging
+from collections import defaultdict
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.logging import configure_logging
+from app.db.models import Event, Seizure, event_documents, seizure_documents
+from app.db.session import session_factory
+
+log = logging.getLogger(__name__)
+
+DAY_WINDOW = 2
+QTY_TOLERANCE = Decimal("0.05")
+LOOKBACK_DAYS = 30
+
+# Substance families: extraction words the same seizure differently across outlets
+# ("contraband fuel", "contraband <hydrocarbon mixture>").
+FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("fuel", ("fuel", "gasoline", "diesel", "hydrocarbon", "huachicol", "lp gas", "gas lp",
+              "combustible", "gasolina")),
+    ("cocaine", ("cocaine", "cocaína", "cocaina")),
+    ("methamphetamine", ("methamphetamine", "meth", "cristal", "crystal")),
+    ("fentanyl", ("fentanyl", "fentanilo")),
+    ("marijuana", ("marijuana", "cannabis", "mariguana")),
+    ("heroin", ("heroin", "heroína")),
+    ("precursor", ("precursor", "chemical", "p2p", "methylamine", "químic")),
+    ("ammunition", ("ammunition", "cartridge", "round", "cartucho")),
+    ("magazines", ("magazine", "cargador")),
+    ("firearms", ("firearm", "rifle", "pistol", "weapon", "gun", "arma")),
+    ("cash", ("cash", "pesos", "dollars", "currency", "efectivo")),
+    ("explosives", ("explosive", "grenade", "ied", "granada")),
+    ("drones", ("drone", "dron", "uav")),
+)  # fmt: skip
+# Smallest quantity that makes one matching item distinctive, by unit, then by family for
+# counted items ("units").
+DISTINCT_BY_UNIT = {"kg": 10, "l": 1000, "g": 1000, "pills": 1000, "doses": 200, "packages": 20}
+DISTINCT_BY_FAMILY = {"firearms": 20, "ammunition": 1000, "magazines": 50, "cash": 100000,
+                      "explosives": 20, "drones": 5}  # fmt: skip
+
+
+def family(substance: str) -> str:
+    s = substance.lower()
+    for name, words in FAMILIES:
+        if any(w in s for w in words):
+            return name
+    return s.strip()
+
+
+def distinctive(fam: str, unit: str | None, quantity: Decimal | None) -> bool:
+    if quantity is None or unit is None:
+        return False
+    if unit == "units":
+        threshold = DISTINCT_BY_FAMILY.get(fam)
+        return threshold is not None and quantity >= threshold
+    threshold_u = DISTINCT_BY_UNIT.get(unit)
+    return threshold_u is not None and quantity >= threshold_u
+
+
+def same_quantity(a: Decimal | None, b: Decimal | None) -> bool:
+    if a is None or b is None or a <= 0 or b <= 0:
+        return False
+    return abs(a - b) <= QTY_TOLERANCE * max(a, b)
+
+
+@dataclass
+class Item:
+    id: int
+    doc: int
+    day: dt.date
+    fam: str
+    unit: str | None
+    qty: Decimal | None
+    admin1: str | None
+
+
+@dataclass
+class Doc:
+    id: int
+    items: list[Item] = field(default_factory=list)
+
+    @property
+    def day(self) -> dt.date:
+        return min(i.day for i in self.items)
+
+    @property
+    def states(self) -> set[str]:
+        return {i.admin1 for i in self.items if i.admin1}
+
+
+def _matching_items(a: Doc, b: Doc) -> list[tuple[Item, Item]]:
+    """One-to-one item matches between two documents (each item used once)."""
+    used: set[int] = set()
+    out = []
+    for x in a.items:
+        for y in b.items:
+            if y.id in used:
+                continue
+            if (x.fam == y.fam and x.unit == y.unit and same_quantity(x.qty, y.qty)
+                    and abs((x.day - y.day).days) <= DAY_WINDOW):  # fmt: skip
+                out.append((x, y))
+                used.add(y.id)
+                break
+    return out
+
+
+def same_seizure(a: Doc, b: Doc, shared_cluster: bool) -> list[tuple[Item, Item]]:
+    """The matched item pairs if documents ``a`` and ``b`` report the same seizure, else []."""
+    if abs((a.day - b.day).days) > DAY_WINDOW:
+        return []
+    if a.states and b.states and not (a.states & b.states):
+        return []
+    pairs = _matching_items(a, b)
+    if not pairs:
+        return []
+    near = min(abs((x.day - y.day).days) for x, y in pairs) <= 1
+    strong = any(distinctive(x.fam, x.unit, x.qty) for x, _ in pairs)
+    if (strong and (near or shared_cluster)) or (len(pairs) >= 2 and shared_cluster):
+        return pairs
+    return []
+
+
+class _Groups:
+    """Union-find over seizure ids that never joins two items of one document."""
+
+    def __init__(self, items: list[Item]) -> None:
+        self.parent = {i.id: i.id for i in items}
+        self.docs = {i.id: {i.doc} for i in items}
+
+    def find(self, x: int) -> int:
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, a: int, b: int) -> bool:
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb or self.docs[ra] & self.docs[rb]:
+            return False
+        keep, drop = min(ra, rb), max(ra, rb)  # the group's first record stands for it
+        self.parent[drop] = keep
+        self.docs[keep] |= self.docs.pop(drop)
+        return True
+
+
+def group_seizures(session: Session, since: dt.date | None = None) -> dict[str, int]:
+    """Regroup seizures dated on or after ``since`` (all of them when None)."""
+    stmt = select(Seizure, seizure_documents.c.document_id).join(
+        seizure_documents, seizure_documents.c.seizure_id == Seizure.id
+    )
+    if since is not None:
+        stmt = stmt.where(Seizure.seizure_date >= since - dt.timedelta(days=DAY_WINDOW))
+    docs: dict[int, Doc] = {}
+    items: list[Item] = []
+    for sz, doc_id in session.execute(stmt):
+        item = Item(sz.id, doc_id, sz.seizure_date, family(sz.substance), sz.unit, sz.quantity,
+                    sz.admin1_code)  # fmt: skip
+        docs.setdefault(doc_id, Doc(doc_id)).items.append(item)
+        items.append(item)
+    if not items:
+        return {"seizures": 0, "duplicates": 0, "groups": 0}
+
+    clusters: dict[int, set[int]] = defaultdict(set)
+    for doc_id, cluster_id in session.execute(
+        select(event_documents.c.document_id, Event.cluster_id)
+        .join(Event, Event.id == event_documents.c.event_id)
+        .where(Event.cluster_id.is_not(None), event_documents.c.document_id.in_(list(docs)))
+    ):
+        clusters[doc_id].add(cluster_id)
+
+    groups = _Groups(items)
+    ordered = sorted(docs.values(), key=lambda d: d.day)
+    for i, a in enumerate(ordered):
+        for b in ordered[i + 1 :]:
+            if (b.day - a.day).days > DAY_WINDOW:
+                break
+            for x, y in same_seizure(a, b, bool(clusters[a.id] & clusters[b.id])):
+                groups.union(x.id, y.id)
+
+    ids = [i.id for i in items]
+    session.execute(update(Seizure).where(Seizure.id.in_(ids)).values(duplicate_of_id=None))
+    duplicates = 0
+    by_root: dict[int, list[int]] = defaultdict(list)
+    for item in items:
+        root = groups.find(item.id)
+        if root != item.id:
+            by_root[root].append(item.id)
+    for root, members in by_root.items():
+        session.execute(update(Seizure).where(Seizure.id.in_(members)).values(duplicate_of_id=root))
+        duplicates += len(members)
+    return {"seizures": len(items), "duplicates": duplicates, "groups": len(by_root)}
+
+
+def run_groups() -> dict[str, int]:
+    """Pipeline stage: regroup the last ``LOOKBACK_DAYS`` (new reports join older groups)."""
+    since = dt.datetime.now(dt.UTC).date() - dt.timedelta(days=LOOKBACK_DAYS)
+    with session_factory()() as session, session.begin():
+        return group_seizures(session, since)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.enrich.seizure_groups")
+    parser.add_argument("--rebuild", action="store_true", help="regroup every seizure")
+    args = parser.parse_args(argv)
+    configure_logging(get_settings().log_level)
+    if args.rebuild:
+        with session_factory()() as session, session.begin():
+            out = group_seizures(session)
+    else:
+        out = run_groups()
+    log.info("seizure groups: %s", out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

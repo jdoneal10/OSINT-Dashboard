@@ -92,6 +92,8 @@ export interface EventDetail {
   uxs_payloads?: string[]
   /** Ladder rungs 6-8 the source reports (extract-v13, uxs-v5; ADR 0009 amendment 2). */
   uxs_capabilities?: string[]
+  /** Diffusion-carrier evidence the source reports (extract-v14, uxs-v6; ADR 0016 F8). */
+  uxs_carriers?: string[]
   /** Reported electricity theft (extract-v7): method, what it powered, facilitator role. */
   energy_method?: string | null
   energy_powered?: string[]
@@ -296,6 +298,10 @@ export interface SeizureRecord {
   confidence: number | null
   credibility: number | null
   llm_model: string | null
+  /** The record standing for this seizure when other documents report it too (ADR 0017). */
+  duplicate_of_id?: number | null
+  /** Documents reporting this seizure (1 when only this one does). */
+  reports?: number
   prompt_version: string | null
 }
 
@@ -522,6 +528,37 @@ export interface PatternCandidate {
   last_detected_at: string
 }
 
+/** A claim about how drone capability spreads, as one source reports it (ADR 0016 §4). */
+export interface Claim {
+  id: number
+  document_id: number
+  document_title: string | null
+  source: string
+  source_url: string | null
+  reported_on: string
+  summary: string
+  mechanism: string
+  claim_type: string
+  /** A role or institution, never a person. */
+  claimant: string
+  cited_origin: string | null
+  specificity: string
+  organization: string | null
+  evidence: string | null
+  reliability: string
+  credibility: number
+  status: 'reported' | 'disputed'
+  dispute_note: string | null
+  prompt_version: string | null
+}
+
+export interface ClaimList {
+  total: number
+  mechanisms: Record<string, number>
+  items: Claim[]
+  caveat: string
+}
+
 export interface PatternCandidates {
   items: PatternCandidate[]
   as_of: string | null
@@ -673,6 +710,7 @@ export interface UxsLabelRecord extends TopicLabelRecord {
   judged_missions: string[]
   judged_payloads: string[]
   judged_capabilities: string[]
+  judged_carriers: string[]
 }
 
 export interface TopicLabelInput {
@@ -717,6 +755,7 @@ export interface UxsReviewItem extends TopicReviewItem {
   missions: string[]
   payloads: string[]
   capabilities: string[]
+  carriers: string[]
   label: UxsLabelRecord | null
 }
 
@@ -729,3 +768,93 @@ export interface TopicReview<T extends TopicReviewItem = TopicReviewItem> {
 }
 export type GridReview = TopicReview<GridReviewItem>
 export type UxsReview = TopicReview<UxsReviewItem>
+
+/** Annotated map snapshots (``/snapshots``): chosen records with the owner's analytic text. */
+export type SnapshotColor =
+  'blue' | 'orange' | 'aqua' | 'yellow' | 'magenta' | 'green' | 'violet' | 'red'
+export type LonLat = [number, number]
+
+export interface SnapshotCategory {
+  key: string
+  label: string
+  color: SnapshotColor
+}
+
+export interface SnapshotItem {
+  n: number
+  category: string
+  text: string
+  record: { kind: 'event' | 'seizure' | 'cluster'; id: number } | null
+  at: LonLat | null
+  /** Degrees from the point to its numbered badge. */
+  badge: [number, number]
+  lon: number
+  lat: number
+  /** Located only to the state: drawn hollow. */
+  state_level: boolean
+  source: string | null
+}
+
+export interface SnapshotSpec {
+  title: string
+  subtitle: string
+  bounds: [LonLat, LonLat]
+  categories: SnapshotCategory[]
+  areas: { category: string; center: LonLat; radius: [number, number]; angle: number }[]
+  arrows: { category: string; start: LonLat; end: LonLat; curve: number; dashed: boolean }[]
+  labels: { text: string; at: LonLat; category: string | null }[]
+  judgments: string[]
+  notes: string
+}
+
+export interface Snapshot {
+  name: string
+  spec: SnapshotSpec
+  items: SnapshotItem[]
+  sources: string[]
+  /** Any ACLED record: the sheet carries ACLED's attribution. */
+  acled: boolean
+  png_saved_at: string | null
+}
+
+export interface SnapshotSummary {
+  name: string
+  title: string
+  modified: string
+  png_saved_at: string | null
+}
+
+export interface SavedPng {
+  path: string
+  bytes: number
+}
+
+/** Infrastructure layer (``/reference/infrastructure``; ADR 0018). */
+export interface InfrastructureProps {
+  id: number
+  name: string | null
+  feature: string
+  subtype: string
+  category: string
+  major: boolean
+  origin: string
+  source_url: string | null
+}
+
+export interface InfrastructureCollection {
+  type: 'FeatureCollection'
+  features: {
+    type: 'Feature'
+    id: string
+    geometry: GeoJSON.Point
+    properties: InfrastructureProps
+  }[]
+  truncated: boolean
+  attribution: string
+}
+
+export interface InfrastructureCategory {
+  category: string
+  sites: number
+  major: number
+}

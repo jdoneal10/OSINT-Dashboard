@@ -145,6 +145,31 @@ sources:
         note: >-
           Use rests on the owner's reported permission, recorded in ADR 0010.
 
+  - slug: pix-infrastructure
+    name: PiX infrastructure compilation (Mexico; OpenStreetMap and NGA GeoNames)
+    source_type: reference
+    # C: compiled points from OpenStreetMap (community-mapped) and NGA GeoNames; positions and
+    # types are as mapped, often years old, and never verified here (ADR 0018).
+    reliability: C
+    homepage_url: https://pixtoday.net
+    redistribution_allowed: false
+    license_notes: >-
+      Exported by the owner while signed in to PiX (2026-12-04) and imported locally; the PiX
+      permission (ADR 0010) covers it. Every row cites its own origin: OpenStreetMap data
+      (© OpenStreetMap contributors, ODbL; attribution shown on the map) or NGA GeoNames (U.S.
+      government, public domain). No control markings in the file. Security-force positions
+      are dropped at import (hard rule 4; ADR 0018). Never committed or redistributed.
+    sources:
+      - title: OpenStreetMap copyright and licence
+        publisher: OpenStreetMap Foundation
+        url: https://www.openstreetmap.org/copyright
+        accessed: 2026-12-04
+      - title: NGA GeoNames Server
+        publisher: National Geospatial-Intelligence Agency
+        url: https://geonames.nga.mil/geonames/
+        accessed: 2026-12-04
+        note: Public-domain U.S. government place names.
+
   - slug: natural-earth
     name: Natural Earth
     source_type: reference

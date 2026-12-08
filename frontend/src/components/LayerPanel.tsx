@@ -14,6 +14,8 @@ interface Props {
   crimeControls?: ReactNode
   /** ACLED-by-state controls and legend, shown under its toggle when it is on. */
   acledStateControls?: ReactNode
+  /** Infrastructure category filter, shown under its toggle when it is on (ADR 0018). */
+  infrastructureControls?: ReactNode
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -60,6 +62,7 @@ export default function LayerPanel({
   children,
   crimeControls,
   acledStateControls,
+  infrastructureControls,
 }: Props) {
   const states = aoi?.features ?? []
   const poes = nodes?.features.filter((f) => f.properties.node_type === 'poe') ?? []
@@ -103,6 +106,15 @@ export default function LayerPanel({
           onChange={() => onToggle('acledStates')}
         />
         {visibility.acledStates && acledStateControls}
+        {infrastructureControls !== undefined && (
+          <Toggle
+            label="Infrastructure (OSM, NGA)"
+            swatch="linear-gradient(90deg,#facc15,#f97316,#38bdf8)"
+            on={visibility.infrastructure ?? false}
+            onChange={() => onToggle('infrastructure')}
+          />
+        )}
+        {visibility.infrastructure && infrastructureControls}
         <div className="text-ink-500 mt-2 flex gap-3 text-xs">
           <span>
             <span className="text-amber-500">■</span> Mexico
@@ -158,6 +170,9 @@ export default function LayerPanel({
           <li>Ports of entry: BTS Border Crossing Entry Data</li>
           <li>Sectors: CBP public sector pages</li>
           <li>Basemap: © OpenStreetMap contributors, Protomaps</li>
+          <li>
+            Infrastructure: © OpenStreetMap contributors (ODbL) and NGA GeoNames, compiled by PiX
+          </li>
         </ul>
       </Section>
     </aside>

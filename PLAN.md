@@ -3,7 +3,7 @@
 **Owner:** Justin O'Neal
 **Classification of this workspace:** UNCLASSIFIED — open-source information only
 **Platform:** Mac Mini M5 Pro, local-first
-**Last updated:** 2026-11-28
+**Last updated:** 2026-12-07
 
 ---
 
@@ -13,33 +13,31 @@ A personal, unclassified OSINT workspace that collects, geolocates, and analyzes
 
 **Audience:** the owner, for personal use. Code and UI stay presentable to a professional audience.
 
-## Status (2026-11-29)
+## Status (2026-12-07)
 
-**Where we are.** Phases 0–2 are complete (the Phase 2 extraction gate passed on 2026-11-19 at 88.1% strict precision). **Phase 3 passed its gate with caveats on 2026-11-29** (owner decision; PR #5). Phase 3b is next:
+**Where we are.** Phases 0–2 are complete (the Phase 2 extraction gate passed on 2026-11-19 at 88.1% strict precision). **Phase 3 passed its gate with caveats on 2026-11-29** (owner decision; PR #5). **Phase 3b closed on 2026-12-07** (owner decision; news precision 57/57, see below). Phase 4 is next. The Phase 3 gate:
 
 | Phase 3 exit criterion | State |
 |---|---|
 | ≥ 85% strict precision on UxS and energy samples | Met: UxS 291/292, energy 390/393; accepted by the owner 2026-11-25. Labels are mostly ACLED; news-extraction precision is thinly sampled (8 UxS, 4 energy) |
 | Zero person-safeguard violations | Met: 42/42 person labels, none violated |
-| IRs 8 and 9 answerable from the dashboard with cited records | Walked through 2026-11-28. IR 8: PIRs 1, 2, 6 and 7 answered; 3–5 (procurement, training sites, facilitators) thin. IR 9: the electricity panel now shows reported grid interactions (70) and indicators (386) on separate tabs, but no reported theft case exists: a collection gap, now targeted by topic search and a Dataminr electricity list. **Owner decision pending:** pass with caveats, or wait for the new collection |
+| IRs 8 and 9 answerable from the dashboard with cited records | Walked through 2026-11-28. IR 8: PIRs 1, 2, 6 and 7 answered; 3–5 (procurement, training sites, facilitators) thin. IR 9: the electricity panel now shows reported grid interactions (70) and indicators (386) on separate tabs, but no reported theft case exists: a collection gap, now targeted by topic search and a Dataminr electricity list. Passed with caveats by the owner on 2026-11-29 |
 
 **Caveats carried forward from the Phase 3 gate:**
 - IR 9 has no reported electricity-theft case yet: a collection gap, targeted by topic search and the Dataminr electricity list. ADR 0014 layer 3 (municipal assessments) is not built.
 - IR 8 PIRs 3–5 are thin: Phase 3b's diffusion-carrier tags and claim records address them.
-- The precision labels are mostly ACLED (news: 8 UxS, 4 energy): Phase 3b's blind validation measures news extraction properly.
-- Still open: the PiX organization importer (waits for the owner's export); the first successful GDELT topic search.
+- The precision labels were mostly ACLED (news: 8 UxS, 4 energy). **Closed by Phase 3b's news precision check (2026-12-07):** news UxS 57/57 (100%, 95% CI 93.7–100%) and news grid 62/62 (`docs/evaluations/2026-12-07-extraction-extract-v9.md`).
+- Still open: the PiX organization importer (waits for the owner's export). GDELT topic search first succeeded on 2026-12-02 and has run since, between rate limits.
 
-**Built since the walkthrough (2026-11-28):** electricity panel tabs (ADR 0014 step 8); topic search over GDELT and Marginalia with an owner leads review (ADR 0010 amendment 5); per-list Dataminr gap checks; emerging-pattern candidates for IR 7, layers 1–2 (ADR 0015).
+**Built in Phase 3b (2026-11-29 to 12-07):** carrier tags and claim records (`extract-v14`, `uxs-v6`); the drone-records CSV export; the IR 8 collection-gap table; map snapshots; seizure deduplication (ADR 0017); the Mexico infrastructure layer (ADR 0018); news sitemaps in place of stalled GDELT feeds; new and restored outlets (ADR 0010 amendments 6–11).
 
 **Next, in order:**
-1. **Merge Phase 3:** mark PR #5 ready and merge it (owner); start Phase 3b on a fresh branch.
-2. **Keep the new collection healthy:** first GDELT topic-search success (rate-limited so far); the first Dataminr electricity digest parses as its own list; review search leads and register useful sites.
+1. **Merge Phase 3b** (PR #6), then start Phase 4 on a fresh branch.
+2. **Phase 4** (precursors and routes), with TCO-side route indicators only (decision 21).
 3. **ADR 0015 follow-ups:** weekly layer 3 notes once candidates have run two weeks (from about 2026-12-12); news phrases start when that corpus has 100 older records (about late December).
 4. **Owner exports:** the PiX organization dataset; earlier PiX event history if available.
-5. **Phase 3b, IR 8 depth** (now to the data freeze on 2027-02-05): the owner's drone coding scheme first, then new fields, diffusion-carrier tags, blind validation and the collection matrix (dated schedule in the roadmap below).
-6. **Phase 4** (precursors and routes), after the data freeze.
 
-**Open owner items:** three stale UxS labels to re-review (MEX110778, MEX97201, MEX97264); Dataminr tuning; the paused GDELT feeds (Milenio, Noroeste, Latinus, Energía Estratégica); the drone coding scheme for Phase 3b (it also answers the audit's open questions, in `docs/capstone_alignment_audit.md`); confirming that ACLED's consent covers a course paper and briefing.
+**Open owner items:** Dataminr delivery (the 12:00–18:00 HST digest never arrives, and the Energy list has sent nothing since 2026-12-03); Energía Estratégica (paused; Milenio, Noroeste and Latinus are back via sitemaps); the optional pilot coding; confirming that ACLED's consent covers a course paper and briefing.
 
 **Known data limits:** ACLED event-level data lags about 12 months (newest 2025-11); news collection starts 2026-11-11, so 2025-11 to 2026-10 is covered only by ACLED weekly counts. GDELT throttles this client often.
 
@@ -190,49 +188,50 @@ PostgreSQL + PostGIS  ◄──►  FastAPI  ◄──►  React + MapLibre/deck
 
 **Exit criteria:** IRs 8 and 9 answerable from the dashboard with cited records; ≥ 85% strict precision on the new fields over a labeled UxS sample and, separately, a labeled energy sample (50 records each; ADR 0009 amendment 1); zero labeled person-safeguard violations (contact details, victims or journalists recorded as persons, uncited attributes).
 
-### Phase 3b — IR 8 depth (2026-11-30 to the data freeze on 2027-02-05)
-IR 8 is the top priority (ADR 0009), and its weakest part is how capability spreads: PIRs 3–5 (procurement, training sites, facilitators) have almost no records. This block deepens IR 8 before Phase 4. It also serves the owner's INTV 498 capstone on cartel drone capability (due end of March 2027; feasibility audit in `docs/capstone_alignment_audit.md`). Work that serves only the capstone is kept small.
+### Phase 3b — IR 8 depth, slim (2026-11-30 to 2026-12-07, closed)
+IR 8 is the top priority (ADR 0009), and its weakest part is how capability spreads: PIRs 3–5 (procurement, training sites, facilitators) have almost no records. This short block fills that gap and measures news extraction, then Phase 4 starts. **Slimmed on 2026-11-29 (decision 20):** the dashboard's end state is the owner's understanding of the southern border mission. The owner's INTV 498 capstone may use the dashboard's data, but paper-grade method work (blind coding, agreement statistics, a data freeze) is not on the dashboard's roadmap.
 
-- **Coding scheme first:** the owner drafts the drone incident coding scheme. Its fields and definitions are recorded in an ADR (owner judgment) before any schema or prompt change. Draft v0.2 is ADR 0016 (Proposed 2026-11-28): one escalation ladder with drop-system and control-link attributes, incident and claim records, pilot, blind validation and licence limits.
-- **Incident fields** from that scheme. Candidates from the audit: effect category (control or coercion versus attrition), target category (security forces, civilians, rivals, infrastructure; rule 4 allows the category, never units or positions), injured and drone-caused casualties as distinct from event totals, displacement indicator, and a fiber-optic platform value.
-- **Diffusion-carrier tags** for PIRs 3–5: procurement channel, component seizures (spools, batteries, motors), training reports, alliance-transfer reports, foreign-training and veteran allegations, online footage or tutorials, and regulation of drone sales. Named facilitators follow the person safeguards (ADR 0013).
-- **Claims kept apart from incidents:** allegations, such as foreign training pipelines, are stored as graded claims with their source, never as events.
+- **Diffusion-carrier tags** for PIRs 3–5, with ADR 0016 F8's values and rule: procurement or component seizure (spools, batteries, motors), foreign training mentioned, veteran or ex-military mentioned, alliance transfer, online footage or tutorial, sale regulation. Tagged only when the text ties it to the incident or to the actor's drone capability. Named facilitators follow the person safeguards (ADR 0013).
+- **Claim records kept apart from incidents** (ADR 0016 §4): allegations, such as foreign training pipelines, are stored as claims with their source, Admiralty grade and citation chain, shown as reported, never as events. The model proposes them; the owner can dispute or delete them. Confidence stays the owner's.
 - **New extraction prompt version** with the ADR 0014 procedure (three runs over a fixed document set, compared with the current prompt), then re-extraction of drone records through the Batch API, including the ACLED drone pass.
-- **Blind validation:** export a stratified sample with the model's codes hidden, import the owner's codes, report agreement (Cohen's kappa) and precision and recall per field. This also widens the thin news-extraction sample behind the Phase 3 gate.
-- **Collection matrix:** PIR → indicator → source → coverage, with a gap view (the collection-management half of IR 7, next to ADR 0015's candidates).
-- **Small capstone pieces (about a day):** CSV export of drone records with their codebook, a dated read-only snapshot, and an author field with an APA citation per document.
-- **Verified anchor incidents:** a small owner import tool that takes a cited URL, outlet and date through the normal extraction, for gap-year incidents verified in primary reporting (ADR 0016 §7).
-- **Time series:** state the 2025-11 to 2026-10 gap explicitly. ACLED's ~12-month release lag closes only part of it by the data freeze (events through about 2026-01); an earlier PiX export, if the owner can get one, covers more; ACLED weekly counts bridge the rest.
+- **News precision check:** after re-extraction, the owner labels every news-derived drone record up to 50 (about 30 exist today) in the existing labeling view, with the Phase 3 strict-precision rule. About an hour; it replaces the thin 8-record news sample behind the Phase 3 gate. **Done 2026-12-07:** 57 news-derived drone records labeled (more than the 50 planned, as the corpus grew), 57 strict-correct: 100%, 95% Wilson interval 93.7–100%. By prompt: `extract-v14` 29, `extract-v13` 21 and `extract-v9` 7. Re-extraction skips labeled documents so their labels keep judging the version they were made on. Report: `docs/evaluations/2026-12-07-extraction-extract-v9.md`.
+- **Collection-gap table:** PIR → indicator → source → coverage for IR 8, as a static table in `docs/`. The UI gap view comes later, next to ADR 0015's candidates. **Done 2026-12-03:** `docs/collection-gaps-ir8.md`. PIRs 1–2 are usable for missions and payloads, PIRs 4 and 6 are thin, and PIRs 3, 5 and 7 have no records. Procurement (PIR 3) waits on Phase 4 Comtrade and an ANAM feed.
+- **CSV export** of drone records with their citations and the export date (about half a day). The capstone can use it as is. **Done 2026-12-03:** `app.reports.drone_export` and the Unmanned systems page's Export CSV; news-derived records only (ACLED excluded under ADR 0006). The three Guasave records of government drone use were removed first (hard rule 4), and both drone passes now drop a security force's drone.
 
-**Boundaries:** counter-UAS interaction stays out of the dashboard (hard rule 4); the paper can draw on published literature for it. ACLED-derived figures go into the course paper or briefing only after the owner confirms ACLED's consent covers them (ADR 0006). The owner's coding and judgments are the owner's analysis; the dashboard supplies cited records and a measured extraction baseline.
-
-**Schedule** (the paper is due at the end of March 2027; writing needs about six weeks):
+**Schedule:**
 
 | By | Milestone | Who |
 |---|---|---|
-| 2026-12-02 | Phase 3 gate closed and PR #5 merged; Phase 3b on a fresh branch; blind pilot export (20 records, separate seed) | owner, Claude Code |
-| 2026-12-10 | Pilot coded, ADR 0016 open questions answered, **v1 frozen** | owner |
-| 2026-12-18 | Schema and claim records; new extraction prompt; three-run comparison done; anchor-import tool | Claude Code |
-| 2026-12-31 | Re-extraction of drone records (Batch API; runs over the holidays without the owner); CSV export, codebook and snapshot tooling | Claude Code |
-| 2027-01-04 | Blind validation export ready (100–120 records) | Claude Code |
-| 2027-01-22 | Validation coding done; the 30-record intra-rater subset coded early, so its re-code can start two weeks later | owner |
-| 2027-02-01 | Intra-rater re-code done; agreement and per-field precision, recall and F1 reported; collection matrix as a static table | owner, Claude Code |
-| **2027-02-05** | **Data freeze:** dated snapshot with its codebook | Claude Code |
-| 2027-02-06 to 03-24 | Analysis, structured analytic techniques, writing, briefing | owner |
-| 2027-03-31 | Paper due | owner |
+| 2026-11-29 | Phase 3 merged; Phase 3b on a fresh branch; blind pilot exported (`pilot-20261129`) — **done** | owner, Claude Code |
+| 2026-12-09 | Carrier tags and claims schema; new prompt; three-run comparison — **built and compared 2026-11-29** (migration 0026, `extract-v14`, `uxs-v6`; results in ADR 0016); switch waits for the owner | Claude Code |
+| 2026-12-11 | Re-extraction of drone records (Batch API) | Claude Code |
+| 2026-12-16 | News precision check — **done 2026-12-07** (57/57) | owner |
+| 2026-12-18 | Collection-gap table; CSV export — **both done 2026-12-03**; **Phase 3b closed 2026-12-07** | Claude Code |
 
-**Deferred until after the freeze:** ADR 0015 layer 3 (weekly candidate notes); the collection matrix's UI gap view (the paper gets a static table); Phase 4. **Main risk:** prompt regressions in the three-run comparison take extra iterations in mid-December, so the pilot should start this week.
+**Optional for the owner:** coding the 20-record pilot (about two hours). If it is coded by 2026-12-04, its notes sharpen the carrier-tag definitions; otherwise the tags use ADR 0016 v0.2 as written. The timing column in the pilot sheet can be left blank.
 
-**Exit criteria:** IR 8 PIRs 3–5 answerable from the dashboard with cited records, or their absence documented as a collection gap; blind validation reported per field on a stratified sample; drone records exportable with their codebook as a dated snapshot. Data freeze: 2027-02-05.
+**Not on the dashboard's roadmap (the owner's paper method, if the owner wants it):** ADR 0016's full incident scheme (F2–F7: rung basis, drop system, purpose or effect, target category, casualty attribution, displacement), the blind validation sample, the intra-rater re-code, kappa and PABAK, a data freeze with a codebook, the anchor-import tool, and author or APA fields. Any of these can be added later by owner request; each is weighed against the dashboard's own roadmap first.
+
+**Boundaries:** counter-UAS interaction stays out of the dashboard (hard rule 4). ACLED-derived figures go into the course paper or briefing only after the owner confirms ACLED's consent covers them (ADR 0006). The dashboard supplies cited records; the owner's coding and judgments are the owner's analysis.
+
+**Exit criteria:** IR 8 PIRs 3–5 answerable from the dashboard with cited records, or their absence documented as a collection gap; ≥ 85% strict precision on the news-derived drone records labeled in the precision check; drone records exportable as a dated CSV with citations.
+
+**Exit (2026-12-07, owner decision 22): met.** PIRs 3–5: carrier tags and claim records are built; PIRs 3 and 5 still have no records, documented in `docs/collection-gaps-ir8.md` (procurement waits on Phase 4's Comtrade and ANAM work). News precision 57/57. The CSV export is on the Unmanned systems page.
 
 ### Phase 4 — Precursors and routes (~3 weeks)
 - `chemical_watchlist.yaml` with HS-code mapping (DEA SSL, INCB, InSight Crime)
 - Comtrade ingester; seizure extraction from SEMAR/FGR/ANAM/Guardia Nacional reporting
 - Strategic-competition context layer: ports, logistics and drone-supply sites joined to route and UxS views (ADR 0011)
 - Corridor graph (`nodes`/`edges`); route-shift detection on share-of-flow with change-point methods
+- **TCO-side route indicators (decision 21).** Route shifts are measured only from what TCOs do, never from where security forces are. Each indicator is a series per corridor node or port, for the change-point detection above:
+  - **Share of flow:** each crossing's, port's and corridor node's share of CBP encounters and seizures by drug (the fentanyl shift toward San Diego is one), and of news-reported seizures. Seizures are counted once each (ADR 0017), located at the source's precision.
+  - **Methods:** reported smuggling methods by corridor over time, such as tunnels, maritime and semi-submersible routes, drone deliveries and cargo concealment (produce, buses, tractor-trailers).
+  - **TCO action against security forces,** as threat activity: attacks, blockades and drone strikes by target category and location at the source's precision. Never the units, positions or response (hard rule 4).
+  - **Displacement pairs:** when one node's share falls, which neighbors' shares rise in the same window, so a decline is read as possible displacement rather than success (CLAUDE.md analytic standards).
+  - **Out of scope (hard rule 4):** checkpoints, bases, patrols and deployments of U.S. or partner forces, and any series that infers them. The dashboard shows that a route shifted and where flow went. Why it shifted, including enforcement, stays the owner's analysis outside the dashboard.
 - Precursor panel and route view, with caveats shown in the UI
 
-**Exit criteria:** IR 4 and IR 5 answerable from the dashboard with documented confidence and caveats.
+**Exit criteria:** IR 4 and IR 5 answerable from the dashboard with documented confidence and caveats; route shifts shown from TCO-side indicators only.
 
 ### Phase 5 — Central America + analysis and alerts (2–3 weeks)
 - AOI expands to Central America and maritime approaches; USCG/JIATF-South interdictions
@@ -282,3 +281,6 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 | 17 | Phase 3b, IR 8 depth, added before Phase 4: coding scheme, diffusion-carrier tags, blind validation, collection matrix; aligned with the owner's INTV 498 capstone; Phase 4 moves about a month | 2026-11-28 |
 | 18 | Capstone deadline moved to the end of March 2027: Phase 3b runs to a data freeze on 2027-02-05 with a dated schedule; ADR 0015 layer 3, the collection-matrix UI and Phase 4 wait until after the freeze | 2026-11-29 |
 | 19 | Phase 3 gate passed with caveats: IR 9 theft cases a collection gap, IR 8 PIRs 3–5 carried into Phase 3b, news-extraction precision to be measured by Phase 3b's blind validation | 2026-11-29 |
+| 20 | Phase 3b slimmed to what the dashboard needs: carrier tags, claim records, a news precision check, a collection-gap table and a CSV export, closing about 2026-12-18; Phase 4 follows. The capstone's paper-grade method (ADR 0016's full scheme, blind validation, agreement statistics, data freeze) leaves the roadmap. Supersedes decision 18's schedule and the blind-validation part of decision 19 | 2026-11-29 |
+| 21 | Phase 4 route-shift work uses TCO-side indicators only: share of flow per corridor node and port (CBP, deduplicated seizures), reported smuggling methods, TCO action against security forces as threat activity, and displacement pairs. Checkpoints and other law-enforcement or military infrastructure, and their changes, are not tracked (hard rule 4); the reasons for a shift stay the owner's analysis | 2026-12-04 |
+| 22 | Phase 3b closed: news precision check 57/57 news-derived drone records strict-correct (100%, 95% CI 93.7–100%); PIRs 3 and 5 recorded as collection gaps; Phase 4 starts | 2026-12-07 |

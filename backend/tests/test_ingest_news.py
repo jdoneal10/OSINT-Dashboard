@@ -380,3 +380,133 @@ def test_upsert_stores_text_without_related_lines(session: Session) -> None:
         text="Cuerpo sintético.\nTe puede interesar: Otro titular sintético",
     )  # fmt: skip
     assert session.get_one(Document, stored.id).original_text == "Cuerpo sintético."
+
+
+# --------------------------------------------------------------------------- sitemaps
+
+_NS = (
+    'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+    'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"'
+)
+
+
+def _news_url(loc: str, title: str, when: dt.datetime) -> str:
+    return (
+        f"<url><loc>{loc}</loc><news:news><news:publication_date>{when.isoformat()}"
+        f"</news:publication_date><news:title>{title}</news:title></news:news></url>"
+    )
+
+
+def _sitemap_site() -> Site:
+    """A synthetic outlet: an index with a fresh news sitemap and a stale section sitemap."""
+    site = Site()
+    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    host = "https://www.sm.example.org"
+    index = (
+        f'<?xml version="1.0"?><sitemapindex {_NS}>'
+        f"<sitemap><loc>{host}/sitemaps/news.xml</loc><lastmod>{now.isoformat()}</lastmod></sitemap>"
+        f"<sitemap><loc>{host}/sitemaps/sections.xml</loc><lastmod>2025-01-01T00:00:00Z</lastmod>"
+        "</sitemap></sitemapindex>"
+    )
+    news_xml = (
+        f'<?xml version="1.0"?><urlset {_NS}>'
+        + _news_url(f"{host}/nacional/aseguran-drones-sinteticos", "Aseguran drones sintéticos",
+                    now - dt.timedelta(hours=2))
+        + _news_url(f"{host}/deportes/resultados", "Resultados de la jornada sintética",
+                    now - dt.timedelta(hours=1))
+        + _news_url(f"{host}/nacional/viejo-cartel-sintetico", "Cártel sintético, nota vieja",
+                    now - dt.timedelta(days=5))
+        + _news_url("https://www.sister.example.org/drones-sinteticos", "Drones sintéticos",
+                    now - dt.timedelta(hours=3))
+        + "</urlset>"
+    )  # fmt: skip
+    original = site.handler
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host != "www.sm.example.org" or req.url.path == "/robots.txt":
+            return original(req)
+        site.calls.append(str(req.url))
+        body = {"/sitemaps/index.xml": index, "/sitemaps/news.xml": news_xml}.get(req.url.path)
+        if body is not None:
+            return httpx.Response(200, text=body, headers={"content-type": "application/xml"})
+        return httpx.Response(
+            200, content=(FIX / "article.html").read_bytes(), headers={"content-type": "text/html"}
+        )
+
+    site.handler = handler  # type: ignore[method-assign]
+    return site
+
+
+def test_sitemap_follows_fresh_children_and_keeps_recent_on_topic_entries(
+    seeded: Session,
+) -> None:
+    """2026-12-03: outlets without RSS moved from GDELT (refused ~40% of runs) to their own
+    news sitemaps."""
+    site = _sitemap_site()
+    _run(site, "test-sitemap")
+    docs = _docs(seeded, "test-sitemap")
+    assert [d.source_url for d in docs] == [
+        "https://www.sm.example.org/nacional/aseguran-drones-sinteticos"
+    ]
+    assert not any("sections.xml" in c for c in site.calls)  # stale child never fetched
+    assert not any("/deportes/" in c or "viejo" in c for c in site.calls)  # never fetched
+    run = seeded.scalars(select(IngestRun).where(IngestRun.job == "news-test-sitemap")).one()
+    assert (run.status, run.params["sitemap_listed"], run.params["sitemap_on_topic"]) == (
+        "ok", 4, 1)  # fmt: skip
+    assert not any("sister.example.org" in c for c in site.calls)  # another outlet's article
+    assert run.params["until"]
+
+
+def test_sitemap_parser_ignores_entities_and_reads_plain_sitemaps() -> None:
+    hostile = (
+        b'<?xml version="1.0"?><!DOCTYPE u [<!ENTITY x SYSTEM "file:///etc/passwd">]>'
+        b'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        b"<url><loc>https://a.example.org/narco-&x;</loc></url>"
+        b"<url><loc>https://a.example.org/nota-de-drones</loc>"
+        b"<lastmod>2026-12-03T10:00:00-06:00</lastmod></url></urlset>"
+    )
+    children, entries = news.parse_sitemap(hostile)
+    assert children == []
+    assert all("root:" not in e.url for e in entries)
+    plain = entries[-1]
+    assert (plain.title, plain.published) == (
+        None, dt.datetime(2026, 12, 3, 16, tzinfo=dt.UTC))  # fmt: skip
+    assert news.on_topic(plain)  # "drones" in the URL slug
+
+
+@pytest.mark.parametrize(
+    ("title", "kept"),
+    [
+        ("Aseguran arsenal en Culiacán", True),
+        ("Carteles mexicanos usan drones", True),
+        ("Hallan fosa clandestina en Sonora", True),
+        ("Águilas divide la doble cartelera", False),
+        ("Aseguradoras alertan por costos", False),
+        ("Seguros podrían desaparecer por costos", False),
+    ],
+)
+def test_sitemap_topic_words(title: str, kept: bool) -> None:
+    assert news.on_topic(news.Entry(url="https://a.example.org/n", title=title)) is kept
+
+
+def test_an_article_redirecting_off_the_allowlist_is_skipped_not_the_feed(
+    seeded: Session,
+) -> None:
+    site = _sitemap_site()
+    inner = site.handler
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/nacional/aseguran-drones-sinteticos":
+            return httpx.Response(
+                301, headers={"location": "https://sister-site.unregistered.dev/x"}
+            )
+        return inner(req)
+
+    site.handler = handler  # type: ignore[method-assign]
+    _run(site, "test-sitemap")
+    run = seeded.scalars(select(IngestRun).where(IngestRun.job == "news-test-sitemap")).one()
+    assert run.status == "ok"
+    assert run.params["blocked_off_allowlist"] == [
+        "https://www.sm.example.org/nacional/aseguran-drones-sinteticos"
+    ]
+    assert not any("unregistered.dev" in c for c in site.calls)

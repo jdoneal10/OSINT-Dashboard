@@ -38,6 +38,21 @@ export const CATEGORY_LABELS: Record<string, string> = {
   // Ladder rungs 6-8 a source reports (ADR 0009 amendment 2)
   coordinated_multi_uxs: 'Coordinated multi-UxS operation',
   relay_or_repeater: 'Relay or repeater',
+  // Diffusion-carrier evidence (ADR 0016 F8; IR 8 PIRs 3-5)
+  procurement_or_components: 'Procurement or components',
+  foreign_training: 'Foreign training',
+  veteran_or_ex_military: 'Veteran or ex-military',
+  alliance_transfer: 'Alliance transfer',
+  online_footage_or_tutorial: 'Online footage or tutorial',
+  sale_regulation: 'Sale regulation',
+  // Claim mechanisms and types (ADR 0016 §4)
+  commercial_procurement: 'Commercial procurement',
+  online_diffusion: 'Online diffusion',
+  independent_development: 'Independent development',
+  allegation: 'Allegation',
+  official_statement: 'Official statement',
+  seizure_based_inference: 'Inference from a seizure',
+  expert_assessment: 'Expert assessment',
   autonomy: 'Autonomy',
   none_reported: 'None reported',
   // Electricity theft

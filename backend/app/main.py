@@ -15,6 +15,7 @@ from app.api import (
     actors,
     border,
     charts,
+    claims,
     clusters,
     crime,
     designations,
@@ -28,6 +29,7 @@ from app.api import (
     persons,
     priority,
     reference,
+    snapshots,
     uxs_labels,
 )
 from app.core.config import get_settings
@@ -59,7 +61,7 @@ def create_app() -> FastAPI:
             "POST",
             "PUT",
             "DELETE",
-        ],  # writes: /labels, /grid/labels, /uxs/labels; POST: /charts/render
+        ],  # writes: /labels, /grid/labels, /uxs/labels, /claims; POST: /charts/render
         allow_headers=["*"],
     )
     app.include_router(health.router)
@@ -81,6 +83,8 @@ def create_app() -> FastAPI:
         persons,
         priority,
         patterns,
+        claims,
+        snapshots,
     ):
         app.include_router(module.router)
     return app

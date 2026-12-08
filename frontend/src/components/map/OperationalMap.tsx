@@ -6,11 +6,13 @@ import type {
   AreaProps,
   Citation,
   EventPoints,
+  InfrastructureCollection,
   NodeProps,
   ReferenceCollection,
 } from '../../api/types'
 import { ACLED_STATE_COLORS } from '../../lib/acledWeekly'
 import { CHOROPLETH_COLORS } from '../../lib/choropleth'
+import { INFRA_COLORS, INFRA_OTHER_COLOR, infraLabel } from '../../lib/infrastructure'
 import { EVENT_TYPE_COLORS, OTHER_EVENT_COLOR } from './eventColors'
 import { basemapStyle, fallbackStyle } from './basemap'
 
@@ -20,6 +22,14 @@ export interface LayerVisibility {
   events: boolean
   crime: boolean
   acledStates: boolean
+  /** Mapped infrastructure (ADR 0018); off unless a page turns it on. */
+  infrastructure?: boolean
+}
+
+/** The visible map area, reported after every move (for layers loaded by view). */
+export interface MapView {
+  bbox: [number, number, number, number]
+  zoom: number
 }
 
 /** SESNSP municipal choropleth: polygons with value ``v`` and class breaks. */
@@ -44,6 +54,8 @@ interface Props {
   basemap: boolean
   visibility: LayerVisibility
   onEventClick?: (id: number) => void
+  infrastructure?: InfrastructureCollection
+  onViewChange?: (view: MapView) => void
 }
 
 const EVENT_COLOR: ExpressionSpecification = [
@@ -227,9 +239,59 @@ function addAcledStateLayers(map: maplibregl.Map) {
   })
 }
 
+const INFRA_COLOR: ExpressionSpecification = [
+  'match',
+  ['get', 'category'],
+  ...Object.entries(INFRA_COLORS).flat(),
+  INFRA_OTHER_COLOR,
+] as unknown as ExpressionSpecification
+
+function addInfrastructureLayers(map: maplibregl.Map) {
+  map.addSource('infrastructure', {
+    type: 'geojson',
+    data: EMPTY,
+    attribution:
+      'Infrastructure: © OpenStreetMap contributors (ODbL); NGA GeoNames; compiled by PiX',
+  })
+  map.addLayer({
+    id: 'infra-points',
+    type: 'circle',
+    source: 'infrastructure',
+    layout: { visibility: 'none' },
+    paint: {
+      'circle-color': INFRA_COLOR,
+      'circle-radius': [
+        'interpolate', ['linear'], ['zoom'],
+        4, ['case', ['get', 'major'], 2.5, 1.5],
+        12, ['case', ['get', 'major'], 6, 3.5],
+      ],
+      'circle-opacity': 0.85,
+      'circle-stroke-color': '#0b0f14',
+      'circle-stroke-width': 0.6,
+    },
+  }) // prettier-ignore
+  const popup = new maplibregl.Popup({ closeButton: false, className: 'osint-popup' })
+  map.on('click', 'infra-points', (e) => {
+    const above = map.queryRenderedFeatures(e.point, { layers: ['events-points', 'poe-hit'] })
+    const f = e.features?.[0]
+    if (!f || above.length) return
+    const p = f.properties as Record<string, unknown>
+    const el = document.createElement('div')
+    el.className = 'text-xs'
+    el.innerHTML = '<strong></strong><div></div><div class="opacity-70"></div>'
+    el.children[0].textContent = String(p.name ?? p.feature)
+    el.children[1].textContent = `${p.feature} · ${infraLabel(String(p.category))}`
+    el.children[2].textContent = `Mapped by ${String(p.origin)}; as mapped, not verified`
+    popup.setLngLat(e.lngLat).setDOMContent(el).addTo(map)
+  })
+  map.on('mouseenter', 'infra-points', () => (map.getCanvas().style.cursor = 'pointer'))
+  map.on('mouseleave', 'infra-points', () => (map.getCanvas().style.cursor = ''))
+}
+
 function addOverlays(map: maplibregl.Map) {
   addCrimeLayers(map)
   addAcledStateLayers(map)
+  addInfrastructureLayers(map)
   map.addSource('aoi', { type: 'geojson', data: EMPTY, attribution: 'Boundaries: Natural Earth' })
   map.addSource('poe', { type: 'geojson', data: EMPTY, attribution: 'Ports: BTS / CBP' })
 
@@ -336,15 +398,19 @@ export default function OperationalMap({
   basemap,
   visibility,
   onEventClick,
+  infrastructure,
+  onViewChange,
 }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const [ready, setReady] = useState(false)
   const fitted = useRef(false)
   const clickRef = useRef(onEventClick)
+  const viewRef = useRef(onViewChange)
   useEffect(() => {
     clickRef.current = onEventClick
-  }, [onEventClick])
+    viewRef.current = onViewChange
+  }, [onEventClick, onViewChange])
 
   useEffect(() => {
     if (!container.current) return
@@ -371,6 +437,15 @@ export default function OperationalMap({
       })
       map.on('mouseenter', 'events-points', () => (map.getCanvas().style.cursor = 'pointer'))
       map.on('mouseleave', 'events-points', () => (map.getCanvas().style.cursor = ''))
+      const report = () => {
+        const b = map.getBounds()
+        viewRef.current?.({
+          bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+          zoom: map.getZoom(),
+        })
+      }
+      map.on('moveend', report)
+      report()
       setReady(true)
     })
     mapRef.current = map
@@ -410,7 +485,16 @@ export default function OperationalMap({
     set(['events-points'], visibility.events && eventMode === 'points')
     set(['crime-fill', 'crime-line'], visibility.crime)
     set(['acled-states-fill', 'acled-states-line'], visibility.acledStates)
+    set(['infra-points'], visibility.infrastructure ?? false)
   }, [ready, visibility, eventMode])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!ready || !map) return
+    ;(map.getSource('infrastructure') as GeoJSONSource).setData(
+      (infrastructure as unknown as GeoJSON.FeatureCollection | undefined) ?? EMPTY,
+    )
+  }, [ready, infrastructure])
 
   useEffect(() => {
     const map = mapRef.current

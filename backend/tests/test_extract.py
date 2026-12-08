@@ -108,6 +108,11 @@ GOOD = {
 
 @pytest.fixture
 def doc_id(seeded: Session, raw_dir: Path) -> int:
+    return make_doc(seeded, raw_dir)
+
+
+def make_doc(seeded: Session, raw_dir: Path) -> int:
+    """A relevant synthetic news document, with the INEGI fixtures and test feeds loaded."""
     shutil.copytree(INEGI, raw_dir / "reference" / "inegi")
     load_inegi()
     sync_sources(seeded, load_feeds(NEWS))
@@ -624,11 +629,10 @@ def test_v12_allows_daily_roundups_but_still_caps_lists() -> None:
         extract.Extraction.model_validate(base | {"organizations": [org] * 21})
     fields = extract.Extraction.model_fields
     assert (
+        fields["events"].metadata[0].max_length,
         fields["seizures"].metadata[0].max_length,
         fields["persons"].metadata[0].max_length,
-    ) == (
-        30,
-        30,
-    )
+    ) == (20, 50, 30)  # v15 raised events and seizures for roundup articles
     schema = json.dumps(strict_schema(extract.Extraction))
+    assert "at most items: 50" in schema
     assert "at most items: 30" in schema

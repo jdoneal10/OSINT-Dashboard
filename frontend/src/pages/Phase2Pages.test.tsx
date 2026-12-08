@@ -162,6 +162,18 @@ describe('Border threats view', () => {
 })
 
 describe('Document detail', () => {
+  it('notes a seizure that other documents also report, counted once', async () => {
+    const seizure = {
+      id: 12, source: 'zetatijuana', seizure_date: '2026-12-02', substance: 'cocaine',
+      chemical_class: null, quantity: 2942, unit: 'kg', seizing_agency: 'SEMAR',
+      admin1_code: 'MX-MIC', node_id: null, lon: null, lat: null, in_aoi: true,
+      low_priority: false, confidence: 0.6, credibility: 3, llm_model: 'claude-haiku-5-5',
+      prompt_version: 'extract-v14', duplicate_of_id: 9, reports: 4,
+    } // prettier-ignore
+    renderAt('/news/7', { '/documents/7': { ...detail, seizures: [seizure] } })
+    expect(await screen.findByText('reported in 4 documents · counted once')).toBeInTheDocument()
+  })
+
   it('shows original text, English summary, extracted records with evidence and provenance', async () => {
     renderAt('/news/7')
     expect(await screen.findByText('Texto original del artículo.')).toBeInTheDocument()

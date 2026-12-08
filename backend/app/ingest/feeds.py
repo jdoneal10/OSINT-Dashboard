@@ -32,7 +32,7 @@ class Feed(BaseModel):
     domain: str
     country: str = Field(pattern=r"^[A-Z]{3}$")
     language: Literal["en", "es"]
-    discovery: Literal["rss", "listing", "gdelt"]
+    discovery: Literal["rss", "listing", "sitemap", "gdelt"]
     url: HttpUrl | None = None
     link_pattern: str | None = None
     # Query values that name an article on a listing (FGR's ``suri``); others are dropped.
@@ -62,7 +62,7 @@ class Feed(BaseModel):
 
     @model_validator(mode="after")
     def _discovery_fields(self) -> Feed:
-        if self.discovery in ("rss", "listing") and self.url is None:
+        if self.discovery in ("rss", "listing", "sitemap") and self.url is None:
             raise ValueError(f"{self.slug}: {self.discovery} discovery needs a url")
         if self.discovery == "listing" and self.status == "active" and not self.link_pattern:
             raise ValueError(f"{self.slug}: listing discovery needs a link_pattern")

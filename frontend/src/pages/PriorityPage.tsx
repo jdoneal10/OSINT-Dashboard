@@ -2,18 +2,22 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, useParams, useSearchParams } from 'react-router'
 import {
   useAoi,
+  useClaimActions,
+  useClaims,
   useEventList,
   useEventPoints,
   usePriorityElectricity,
   usePriorityUxs,
 } from '../api/hooks'
-import type { EventDetail, LadderRow, TopicSummary } from '../api/types'
+import { API_BASE } from '../api/client'
+import type { Claim, EventDetail, LadderRow, TopicSummary } from '../api/types'
 import Chart, { type ChartOption } from '../components/charts/Chart'
 import { basemapAvailable } from '../components/map/basemap'
 import EventDetailCard from '../components/map/EventDetailCard'
 import OperationalMap from '../components/map/OperationalMap'
 import Panel from '../components/news/Panel'
 import { plural } from '../lib/format'
+import { toQuery } from '../lib/query'
 import {
   categoryLabel,
   PERIODS,
@@ -93,6 +97,7 @@ export default function PriorityPage() {
         ['Mission', 'mission'],
         ['Payload', 'payload'],
         ['Capability (rungs 6-8)', 'capability'],
+        ['Carrier evidence (PIRs 3-5)', 'carrier'],
       ],
     }
   } else if (layer === 'reported') {
@@ -150,18 +155,30 @@ export default function PriorityPage() {
             <p className="text-ink-500 max-w-3xl text-xs">{meta.blurb}</p>
           </div>
           {view && (
-            <select
-              aria-label="Period"
-              value={periodKey}
-              onChange={(e) => setPeriodKey(e.target.value)}
-              className={INPUT}
-            >
-              {PERIODS.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-3">
+              {topic === 'uxs' && (
+                <a
+                  href={`${API_BASE}/priority/uxs/export.csv${toQuery(params)}`}
+                  download
+                  className="text-xs text-sky-300 hover:underline"
+                  title="News-derived drone records with citations for the selected period. ACLED events are left out (ACLED terms)."
+                >
+                  Export CSV
+                </a>
+              )}
+              <select
+                aria-label="Period"
+                value={periodKey}
+                onChange={(e) => setPeriodKey(e.target.value)}
+                className={INPUT}
+              >
+                {PERIODS.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </header>
 
@@ -277,6 +294,15 @@ function TopicView({
       <Panel title="Recent events" aside="Newest first; open a source document for the text">
         <RecentEvents topic={view.eventTopic} start={start} />
       </Panel>
+
+      {topic === 'uxs' && (
+        <Panel
+          title="Claims about how capability spreads"
+          aside="As reported, not findings (ADR 0016); all dates"
+        >
+          <Claims />
+        </Panel>
+      )}
     </>
   )
 }
@@ -455,6 +481,8 @@ function details(e: EventDetail): string[] {
       categoryLabel(e.uxs_platform ?? 'unknown'),
       ...(e.uxs_missions ?? []).map(categoryLabel),
       ...(e.uxs_payloads ?? []).filter((p) => p !== 'none_reported').map(categoryLabel),
+      ...(e.uxs_capabilities ?? []).map(categoryLabel),
+      ...(e.uxs_carriers ?? []).map(categoryLabel),
     ]
   }
   return [
@@ -472,6 +500,128 @@ function details(e: EventDetail): string[] {
     // ADR 0014: indicators suggest theft without claiming it, and say so.
     ...(e.energy_indicators ?? []).map((i) => `Indicator: ${categoryLabel(i)}`),
   ]
+}
+
+function Claims() {
+  const [mechanism, setMechanism] = useState('')
+  const [hideDisputed, setHideDisputed] = useState(false)
+  const { data, isPending, error } = useClaims({
+    mechanism: mechanism || undefined,
+    include_disputed: !hideDisputed,
+  })
+  const { dispute, remove } = useClaimActions()
+  if (error) return <p className="text-xs text-rose-300">Claims unavailable: {error.message}</p>
+  if (isPending) return <p className="text-ink-500 text-xs">Loading…</p>
+  const items = data?.items ?? []
+  return (
+    <div className="space-y-2">
+      <p className="text-ink-500 text-[11px]">{data?.caveat}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          aria-label="Mechanism"
+          value={mechanism}
+          onChange={(e) => setMechanism(e.target.value)}
+          className={INPUT}
+        >
+          <option value="">All mechanisms ({data?.total ?? 0})</option>
+          {Object.entries(data?.mechanisms ?? {}).map(([m, n]) => (
+            <option key={m} value={m}>
+              {categoryLabel(m)} ({n})
+            </option>
+          ))}
+        </select>
+        <label className="text-ink-300 flex items-center gap-1 text-xs">
+          <input
+            type="checkbox"
+            checked={hideDisputed}
+            onChange={(e) => setHideDisputed(e.target.checked)}
+          />
+          Hide disputed
+        </label>
+      </div>
+      {items.length === 0 ? (
+        <p className="text-ink-500 text-xs">
+          No claims yet. They come from news extraction (extract-v14) and are usually rare.
+        </p>
+      ) : (
+        <ul className="divide-ink-800 divide-y">
+          {items.map((c) => (
+            <ClaimRow
+              key={c.id}
+              claim={c}
+              busy={dispute.isPending || remove.isPending}
+              onDispute={(disputed) => dispute.mutate({ id: c.id, disputed })}
+              onDelete={() => {
+                if (window.confirm('Delete this claim? Re-extraction will not bring it back.'))
+                  remove.mutate(c.id)
+              }}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function ClaimRow({
+  claim: c,
+  busy,
+  onDispute,
+  onDelete,
+}: {
+  claim: Claim
+  busy: boolean
+  onDispute: (disputed: boolean) => void
+  onDelete: () => void
+}) {
+  const disputed = c.status === 'disputed'
+  return (
+    <li className={`space-y-1 py-2 text-xs ${disputed ? 'opacity-60' : ''}`}>
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-300">
+          {categoryLabel(c.mechanism)}
+        </span>
+        <span className="bg-ink-800 text-ink-300 rounded px-1.5 py-0.5">
+          {categoryLabel(c.claim_type)}
+        </span>
+        {c.organization && (
+          <span className="bg-ink-800 text-ink-300 rounded px-1.5 py-0.5">{c.organization}</span>
+        )}
+        {disputed && (
+          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">Disputed</span>
+        )}
+        <span className="text-ink-500 ml-auto tabular-nums">{c.reported_on}</span>
+      </div>
+      <p className="text-ink-100">{c.summary}</p>
+      <p className="text-ink-500">
+        Claimant: {c.claimant}
+        {c.cited_origin ? ` · cites ${c.cited_origin}` : ''} · {c.source} ({c.reliability}
+        {c.credibility}) ·{' '}
+        <Link to={`/news/${c.document_id}`} className="text-sky-400 hover:underline">
+          doc {c.document_id}
+        </Link>
+      </p>
+      {c.evidence && <p className="text-ink-500 italic">“{c.evidence}”</p>}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onDispute(!disputed)}
+          className="text-ink-300 hover:text-ink-100 underline disabled:opacity-50"
+        >
+          {disputed ? 'Clear dispute' : 'Dispute'}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onDelete}
+          className="text-rose-300 underline hover:text-rose-200 disabled:opacity-50"
+        >
+          Delete
+        </button>
+      </div>
+    </li>
+  )
 }
 
 function RecentEvents({ topic, start }: { topic: EventTopic; start?: string }) {

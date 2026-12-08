@@ -57,6 +57,7 @@ export function PriorityDetail({ ev }: { ev: EventDetail }) {
       ...(ev.uxs_missions ?? []).map(categoryLabel),
       ...(ev.uxs_payloads ?? []).map(categoryLabel),
       ...(ev.uxs_capabilities ?? []).map(categoryLabel),
+      ...(ev.uxs_carriers ?? []).map(categoryLabel),
     )
   } else if (ev.energy_method) {
     tag = 'Electricity theft'
@@ -225,6 +226,14 @@ export function SeizuresTable({
                 <span className="font-medium">{s.substance}</span>
                 {s.low_priority && <LowPriority />}
                 {s.chemical_class && <div className="text-ink-500">{s.chemical_class}</div>}
+                {(s.reports ?? 1) > 1 && (
+                  <div
+                    className="text-ink-500"
+                    title="The same seizure reported by other documents; totals count it once (ADR 0017)"
+                  >
+                    reported in {s.reports} documents{s.duplicate_of_id ? ' · counted once' : ''}
+                  </div>
+                )}
               </td>
               <td className={`${TD} tabular-nums`}>{quantity(s.quantity, s.unit)}</td>
               <td className={TD}>{s.seizure_date}</td>
