@@ -47,6 +47,30 @@ sources:
         url: https://www.cbp.gov/newsroom/stats/cbp-public-data-portal/terms-and-conditions
         accessed: 2026-11-11
 
+  - slug: comtrade
+    name: UN Comtrade (United Nations Statistics Division)
+    source_type: api
+    # B: official customs statistics as each country reports them, harmonized by UNSD.
+    # Misdeclaration of chemicals is common and basket HS codes mix in legitimate goods, so
+    # not A; figures are revised as countries resubmit.
+    reliability: B
+    homepage_url: https://comtrade.un.org/
+    terms_url: https://uncomtrade.org/docs/policy-on-comtrade-data-use/
+    redistribution_allowed: false
+    license_notes: >-
+      Internal use, including processing and AI. No redistribution or bulk export; limited
+      figures in charts are allowed with "Source: UN Comtrade". API access only, with the
+      owner's free key (ADR 0019 part 2).
+    sources:
+      - title: Policy on UN Comtrade Data Use
+        publisher: United Nations Statistics Division
+        url: https://uncomtrade.org/docs/policy-on-comtrade-data-use/
+        accessed: 2026-12-07
+      - title: Re-dissemination of UN Comtrade data
+        publisher: United Nations Statistics Division
+        url: https://uncomtrade.org/docs/re-dissemination-of-data/
+        accessed: 2026-12-07
+
   - slug: ofac
     name: U.S. Treasury OFAC — Specially Designated Nationals (SDN) list
     source_type: dataset

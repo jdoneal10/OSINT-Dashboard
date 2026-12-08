@@ -1,6 +1,6 @@
 # ADR 0019: Phase 4 sources — trade data, customs bulletins and firearms trace figures
 
-- **Status:** Proposed, 2026-12-07. Each source below starts only after the owner accepts it; the watchlist (part 1) is built.
+- **Status:** Part 2 (UN Comtrade) accepted by the owner on 2026-12-07 ("Accept, build it"); the owner stored the key the same day. Parts 3–5 remain proposed. Part 1, the watchlist, is built.
 - **Relates to:**
   - PLAN.md Phase 4 and decisions 21 (TCO-side route indicators) and 23 (goods TCOs procure);
   - ADR 0008 (hard rules; outbound allowlist);
@@ -20,7 +20,7 @@ IR 4 asks which precursor chemicals enter Mexico, through which ports and from w
 - **HS codes:** 62 entries carry one. Only 40 of those are subheadings that name the item; the rest are basket codes (for example 2933.39, where 4-AP, 1-boc-4-AP, norfentanyl and the piperidones sit among many other compounds). The UI must say which is which.
 - **Not yet done:** grouping by drug (fentanyl, methamphetamine) needs a citable source. INCB's Red List and the DEA National Drug Threat Assessment both refused automated fetches. The owner can supply either as a file.
 
-### 2. UN Comtrade (account-based: needs the owner's key)
+### 2. UN Comtrade (account-based: the owner's key) — accepted 2026-12-07
 - **Terms** (licence agreement; Policy on Comtrade Data Use; re-dissemination guidance):
   - Data are for internal use. Internal use explicitly includes research, analysis, processing, modelling and AI.
   - Copying, automated downloading or redistribution needs written UN permission, except through the official APIs. UI scraping is barred.
@@ -38,6 +38,13 @@ IR 4 asks which precursor chemicals enter Mexico, through which ports and from w
   - Basket codes are mostly legitimate trade.
   - Mislabeling is common, so the absence of a controlled chemical in the data proves nothing.
   - Traffickers re-route, so a decline in one origin may be displacement.
+
+**Built 2026-12-07:** `app/ingest/comtrade.py`, `make ingest SOURCE=comtrade`, and a worker job on the 8th of each month.
+- **Calls:** one per reporter, flow and year, all watchlist codes at once. Requests use `includeDesc=true`, since without it the API leaves the ISO country codes empty. The backfill took 36 calls, with one HTTP 429 retried.
+- **Rows:** 26,561 (Mexico 20,503; U.S. 3,274; China 1,486; India 1,298). Mexico's data runs to August 2026; China's only to December 2024.
+- **Mirror gaps:** Mexico reports 34 of the 54 codes. For the other 20, only partners report trade with Mexico. Examples: U.S.-reported exports of NPP (2933.37) to Mexico total about 112 t in 2023–2026; Indian-reported phenylacetic acid about 550 t over 2018–2025; U.S.-reported pistols and revolvers (9302) about USD 48 million over 2018–2026.
+  - **Possible explanations:** Mexico may report those goods under other codes, withhold them as confidential, or, for ephedrine and pseudoephedrine, stop importing them under a reported 2008 ban (not yet cited).
+  - **How to read it:** a gap is a cue for the precursor panel to show beside the caveats, not a finding of diversion.
 
 ### 3. ANAM (customs agency) press releases
 - **What:** customs seizures at ports and border crossings, including precursor shipments such as the May 2026 Manzanillo seizure of about 55,000 litres reported in the press.

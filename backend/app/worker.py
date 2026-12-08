@@ -16,6 +16,8 @@
   Admiralty, Sonnet analyze. The Claude gateway checks the monthly budget before every call
   and pauses the API stages at the threshold; the local stages keep running.
 - designations: daily 13:00; OFAC SDN (skipped when unchanged) and Federal Register notices
+- comtrade: monthly on the 8th at 16:00; UN Comtrade for the watchlist's HS codes, last year
+  and this year, about 8 calls, so countries' revisions are picked up (ADR 0019 part 2)
 - sesnsp-reminder: monthly on the 26th; SESNSP blocks automated downloads, so an alert asks
   the owner to download the new municipal file when the newest snapshot is > 40 days old
 
@@ -46,7 +48,7 @@ from app.core.logging import configure_logging
 from app.db.models import Alert, CrimeIncidence, IngestRun
 from app.db.session import session_factory
 from app.enrich import pipeline
-from app.ingest import acled, cbp, dataminr, designations, feeds, news, runs, search
+from app.ingest import acled, cbp, comtrade, dataminr, designations, feeds, news, runs, search
 
 log = logging.getLogger("app.worker")
 
@@ -176,6 +178,7 @@ SCHEDULED_JOBS: list[tuple[str, Callable[[], object], CronTrigger]] = [
     ("dataminr", dataminr.run_inbox, CronTrigger(hour=10, minute=0, timezone="Pacific/Honolulu")),
     ("pipeline", run_pipeline, CronTrigger(minute="10,40", timezone="UTC")),
     ("designations", designations.run_designations, CronTrigger(hour=13, minute=0, timezone="UTC")),
+    ("comtrade", comtrade.run_comtrade, CronTrigger(day=8, hour=16, minute=0, timezone="UTC")),
     ("sesnsp-reminder", sesnsp_reminder, CronTrigger(day=26, hour=14, minute=0, timezone="UTC")),
 ]
 

@@ -1,0 +1,21 @@
+{
+  "elapsedTime": "0.4 secs",
+  "count": 5,
+  "data": [
+    {"typeCode": "C", "freqCode": "M", "period": "202501", "reporterCode": 484, "reporterISO": "MEX",
+     "flowCode": "M", "partnerCode": 156, "partnerISO": "CHN", "partner2Code": 0, "cmdCode": "293337",
+     "customsCode": "C00", "motCode": 0, "netWgt": 1200.5, "primaryValue": 45000},
+    {"typeCode": "C", "freqCode": "M", "period": "202501", "reporterCode": 484, "reporterISO": "MEX",
+     "flowCode": "M", "partnerCode": 0, "partnerISO": "W00", "partner2Code": 0, "cmdCode": "293337",
+     "customsCode": "C00", "motCode": 0, "netWgt": 1500, "primaryValue": 52000},
+    {"typeCode": "C", "freqCode": "M", "period": "202502", "reporterCode": 484, "reporterISO": "MEX",
+     "flowCode": "M", "partnerCode": 699, "partnerISO": "IND", "partner2Code": 0, "cmdCode": "8806",
+     "customsCode": "C00", "motCode": 0, "netWgt": null, "primaryValue": 9100.25},
+    {"typeCode": "C", "freqCode": "M", "period": "202502", "reporterCode": 484, "reporterISO": "MEX",
+     "flowCode": "M", "partnerCode": 156, "partnerISO": "CHN", "partner2Code": 344, "cmdCode": "293337",
+     "customsCode": "C00", "motCode": 0, "netWgt": 10, "primaryValue": 100},
+    {"typeCode": "C", "freqCode": "M", "period": "2025", "reporterCode": 484, "reporterISO": "MEX",
+     "flowCode": "M", "partnerCode": 156, "partnerISO": "CHN", "partner2Code": 0, "cmdCode": "293337",
+     "customsCode": "C00", "motCode": 0, "netWgt": 10, "primaryValue": 100}
+  ]
+}

@@ -27,6 +27,7 @@ from app.ingest import (
     acled,
     acled_weekly,
     cbp,
+    comtrade,
     dataminr,
     designations,
     infrastructure,
@@ -87,6 +88,10 @@ def _pixtoday(args: argparse.Namespace) -> int:
     return pixtoday.run_file(Path(args.file))
 
 
+def _comtrade(args: argparse.Namespace) -> int:
+    return comtrade.run_comtrade(args.since)
+
+
 def _infrastructure(args: argparse.Namespace) -> int:
     if not args.file:
         print("infrastructure imports an owner export: pass FILE=... (ADR 0018)")
@@ -102,6 +107,7 @@ INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "news": _news,
     "pixtoday": _pixtoday,
     "infrastructure": _infrastructure,
+    "comtrade": _comtrade,
     "search": _search,
     "designations": lambda _args: designations.run_designations(),
     "sesnsp": _sesnsp,
