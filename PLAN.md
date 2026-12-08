@@ -27,19 +27,17 @@ A personal, unclassified OSINT workspace that collects, geolocates, and analyzes
 - IR 9 has no reported electricity-theft case yet: a collection gap, targeted by topic search and the Dataminr electricity list. ADR 0014 layer 3 (municipal assessments) is not built.
 - IR 8 PIRs 3–5 are thin: Phase 3b's diffusion-carrier tags and claim records address them.
 - The precision labels were mostly ACLED (news: 8 UxS, 4 energy). **Closed by Phase 3b's news precision check (2026-12-07):** news UxS 57/57 (100%, 95% CI 93.7–100%) and news grid 62/62 (`docs/evaluations/2026-12-07-extraction-extract-v9.md`).
-- Still open: the PiX organization importer (waits for the owner's export); the first successful GDELT topic search.
+- Still open: the PiX organization importer (waits for the owner's export). GDELT topic search first succeeded on 2026-12-02 and has run since, between rate limits.
 
-**Built since the walkthrough (2026-11-28):** electricity panel tabs (ADR 0014 step 8); topic search over GDELT and Marginalia with an owner leads review (ADR 0010 amendment 5); per-list Dataminr gap checks; emerging-pattern candidates for IR 7, layers 1–2 (ADR 0015).
+**Built in Phase 3b (2026-11-29 to 12-07):** carrier tags and claim records (`extract-v14`, `uxs-v6`); the drone-records CSV export; the IR 8 collection-gap table; map snapshots; seizure deduplication (ADR 0017); the Mexico infrastructure layer (ADR 0018); news sitemaps in place of stalled GDELT feeds; new and restored outlets (ADR 0010 amendments 6–11).
 
 **Next, in order:**
-1. **Merge Phase 3:** done 2026-11-29 (PR #5); Phase 3b is on `phase-3b`.
-2. **Keep the new collection healthy:** first GDELT topic-search success (rate-limited so far); the first Dataminr electricity digest parses as its own list; review search leads and register useful sites.
+1. **Merge Phase 3b** (PR #6), then start Phase 4 on a fresh branch.
+2. **Phase 4** (precursors and routes), with TCO-side route indicators only (decision 21).
 3. **ADR 0015 follow-ups:** weekly layer 3 notes once candidates have run two weeks (from about 2026-12-12); news phrases start when that corpus has 100 older records (about late December).
 4. **Owner exports:** the PiX organization dataset; earlier PiX event history if available.
-5. **Phase 3b, IR 8 depth, slim:** closed 2026-12-07, ahead of the 2026-12-18 plan (roadmap below).
-6. **Phase 4** (precursors and routes), from 2026-12-07 once the Phase 3b PR is merged.
 
-**Open owner items:** three stale UxS labels to re-review (MEX110778, MEX97201, MEX97264); Dataminr tuning; Energía Estratégica (paused; Milenio, Noroeste and Latinus are back via sitemaps); the optional pilot coding; confirming that ACLED's consent covers a course paper and briefing.
+**Open owner items:** Dataminr delivery (the 12:00–18:00 HST digest never arrives, and the Energy list has sent nothing since 2026-12-03); Energía Estratégica (paused; Milenio, Noroeste and Latinus are back via sitemaps); the optional pilot coding; confirming that ACLED's consent covers a course paper and briefing.
 
 **Known data limits:** ACLED event-level data lags about 12 months (newest 2025-11); news collection starts 2026-11-11, so 2025-11 to 2026-10 is covered only by ACLED weekly counts. GDELT throttles this client often.
 

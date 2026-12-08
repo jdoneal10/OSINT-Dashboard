@@ -82,7 +82,11 @@ log = logging.getLogger(__name__)
 #     repeaters, autonomy, as the text reports them (ADR 0009 amendment 2)
 # v14: uxs.carriers (diffusion-carrier evidence) and claims about how drone capability
 #     spreads, kept apart from events (ADR 0016 F8 and §4; PLAN.md decision 20)
-PROMPT_VERSION = "extract-v14"
+# v15: same instructions; the schema allows 20 events and 50 seizures (was 10 and 30).
+#     Roundup articles with 13 events and 40 seizures were quarantined (2026-12-07).
+#     `make reextract` would now queue v14 documents too; they need it only if they were
+#     quarantined, so run it with that in mind
+PROMPT_VERSION = "extract-v15"
 # The owner's labels are on v9, and v10 differs from it only in dates. The labeling top-up
 # and `make eval` stay on v9 until the owner moves them, and `make reextract` leaves v9
 # records alone: their dates are fixed by reviewed correction, not by replacing the records.
@@ -350,8 +354,8 @@ class Extraction(BaseModel):
     summary_en: str = Field(
         description="English summary, 2-4 sentences; name only people listed in persons"
     )
-    events: list[ExtractedEvent] = Field(default_factory=list, max_length=10)
-    seizures: list[ExtractedSeizure] = Field(default_factory=list, max_length=30)
+    events: list[ExtractedEvent] = Field(default_factory=list, max_length=20)
+    seizures: list[ExtractedSeizure] = Field(default_factory=list, max_length=50)
     organizations: list[ExtractedOrganization] = Field(default_factory=list, max_length=20)
     persons: list[ExtractedPerson] = Field(default_factory=list, max_length=30)
     claims: list[ExtractedClaim] = Field(

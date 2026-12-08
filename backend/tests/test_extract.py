@@ -629,11 +629,10 @@ def test_v12_allows_daily_roundups_but_still_caps_lists() -> None:
         extract.Extraction.model_validate(base | {"organizations": [org] * 21})
     fields = extract.Extraction.model_fields
     assert (
+        fields["events"].metadata[0].max_length,
         fields["seizures"].metadata[0].max_length,
         fields["persons"].metadata[0].max_length,
-    ) == (
-        30,
-        30,
-    )
+    ) == (20, 50, 30)  # v15 raised events and seizures for roundup articles
     schema = json.dumps(strict_schema(extract.Extraction))
+    assert "at most items: 50" in schema
     assert "at most items: 30" in schema
