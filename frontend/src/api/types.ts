@@ -892,6 +892,75 @@ export interface TradeSeries {
   values: (number | null)[]
 }
 
+/** A cited policy event marked on the trade charts (data/reference/trade_events.yaml). */
+export interface TradeEvent {
+  slug: string
+  date: string
+  country: string
+  title: string
+  summary: string
+  sources: { title: string; publisher: string; url: string }[]
+}
+
+/** Mexico-reported imports from a partner against the partner's reported exports (USD). */
+export interface MirrorGap {
+  year: number
+  partner: string
+  mexico_reported: number
+  partner_reported: number
+  ratio: number | null
+  flag: boolean
+}
+
+export interface PrecursorAnalysis {
+  hs_code: string
+  origin: {
+    measure: 'usd' | 'kg'
+    quarters: string[]
+    shares: TradeSeries[]
+    tested: string[]
+    changes: { partner: string; quarter: string; before: number; after: number }[]
+    displacements: {
+      partner: string
+      quarter: string
+      drop: number
+      gains: { partner: string; rise: number }[]
+    }[]
+  }
+  mirror: MirrorGap[]
+  unit_values: {
+    median_usd_per_kg: number | null
+    rows: number
+    years: number[]
+    yearly: TradeSeries[]
+    outliers: {
+      period: string
+      partner: string
+      kg: number
+      usd: number
+      usd_per_kg: number
+      z: number
+    }[]
+  }
+  events: TradeEvent[]
+  notices: string[]
+}
+
+export interface RoleTotals {
+  role: string
+  ir: number
+  measure: 'usd' | 'kg'
+  unit: string
+  codes: string[]
+  years: number[]
+  partial_years: number[]
+  imports_by_partner: TradeSeries[]
+  by_code: { hs_code: string; names: string[]; total: number }[]
+  mirror: MirrorGap[]
+  events: TradeEvent[]
+  notices: string[]
+}
+
 export interface PrecursorTrade {
   hs_code: string
   measure: 'usd' | 'kg'
@@ -900,12 +969,7 @@ export interface PrecursorTrade {
   imports_by_partner: TradeSeries[]
   mexico_total: TradeSeries
   mirror: TradeSeries[]
-  gaps: {
-    year: number
-    partner: string
-    mexico_reported: number | null
-    partner_reported: number | null
-  }[]
+  events: TradeEvent[]
   seizures: {
     id: number
     date: string

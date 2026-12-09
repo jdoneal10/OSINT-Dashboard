@@ -17,7 +17,15 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import WATCHLIST_IR, ReferenceArea, Seizure, TradeFlow, WatchlistItem
+from app.analytics import trade as analysis
+from app.db.models import (
+    WATCHLIST_IR,
+    WATCHLIST_ROLES,
+    ReferenceArea,
+    Seizure,
+    TradeFlow,
+    WatchlistItem,
+)
 from app.db.session import get_session
 from app.enrich.seizure_groups import family as seizure_family
 
@@ -26,7 +34,7 @@ DB = Annotated[Session, Depends(get_session)]
 
 MEXICO = "MEX"
 WORLD = "W00"
-MIRRORS = ("CHN", "IND", "USA")
+MIRRORS = analysis.MIRRORS
 TOP_PARTNERS = 6
 
 NOTICES = [
@@ -140,11 +148,17 @@ class Series(BaseModel):
     values: list[float | None]
 
 
-class GapYear(BaseModel):
-    year: int
-    partner: str
-    mexico_reported: float | None  # Mexico's imports from the partner
-    partner_reported: float | None  # the partner's exports to Mexico
+class EventOut(BaseModel):
+    slug: str
+    date: dt.date
+    country: str
+    title: str
+    summary: str
+    sources: list[dict[str, str]]
+
+
+def _events(session: Session, codes: list[str]) -> list[EventOut]:
+    return [EventOut(**vars(e)) for e in analysis.events_for(session, codes)]
 
 
 class SeizureRow(BaseModel):
@@ -164,7 +178,7 @@ class TradeOut(BaseModel):
     imports_by_partner: list[Series]  # Mexico-reported, top partners plus "Other"
     mexico_total: Series
     mirror: list[Series]  # partner-reported exports to Mexico
-    gaps: list[GapYear]
+    events: list[EventOut]
     seizures: list[SeizureRow]
     notices: list[str]
 
@@ -197,7 +211,6 @@ def trade(
     partner_series: dict[str, list[float | None]] = defaultdict(blank)
     world = blank()
     mirror: dict[str, list[float | None]] = defaultdict(blank)
-    annual: dict[tuple[int, str, str], float] = defaultdict(float)  # (year, side, partner)
     for reporter, partner, period, v in rows:
         if v is None:
             continue
@@ -206,11 +219,8 @@ def trade(
             world[i] = (world[i] or 0.0) + x
         elif reporter == MEXICO:
             partner_series[partner][i] = (partner_series[partner][i] or 0.0) + x
-            if partner in MIRRORS:
-                annual[(period.year, "mx", partner)] += x
         elif partner == MEXICO:
             mirror[reporter][i] = (mirror[reporter][i] or 0.0) + x
-            annual[(period.year, "partner", reporter)] += x
     ranked = sorted(partner_series, key=lambda p: -sum(v or 0.0 for v in partner_series[p]))
     top, rest = ranked[:TOP_PARTNERS], ranked[TOP_PARTNERS:]
     imports = [Series(name=p, values=partner_series[p]) for p in top]
@@ -219,18 +229,6 @@ def trade(
             sum(partner_series[p][i] or 0.0 for p in rest) or None for i in range(len(periods))
         ]
         imports.append(Series(name="Other", values=other))
-    years = sorted({y for y, _, _ in annual})
-    gaps = [
-        GapYear(
-            year=y,
-            partner=p,
-            mexico_reported=annual.get((y, "mx", p)),
-            partner_reported=annual.get((y, "partner", p)),
-        )
-        for y in years
-        for p in MIRRORS
-        if (y, "mx", p) in annual or (y, "partner", p) in annual
-    ]
     return TradeOut(
         hs_code=hs,
         measure=measure,
@@ -241,9 +239,219 @@ def trade(
         mirror=[
             Series(name=f"{r} reports exports to Mexico", values=mirror[r]) for r in sorted(mirror)
         ],
-        gaps=gaps,
+        events=_events(session, [hs]),
         seizures=precursor_seizures(session),
         notices=NOTICES,
+    )
+
+
+# --------------------------------------------------------------------------- analysis
+
+
+class ChangeOut(BaseModel):
+    partner: str
+    quarter: str
+    before: float
+    after: float
+
+
+class GainOut(BaseModel):
+    partner: str
+    rise: float
+
+
+class DisplacementOut(BaseModel):
+    partner: str
+    quarter: str
+    drop: float
+    gains: list[GainOut]
+
+
+class OriginOut(BaseModel):
+    measure: str
+    quarters: list[str]  # "2024-Q1"; quarters with no imports are left out
+    shares: list[Series]  # tested partners, then "Other"
+    tested: list[str]
+    changes: list[ChangeOut]
+    displacements: list[DisplacementOut]
+
+
+class GapOut(BaseModel):
+    year: int
+    partner: str
+    mexico_reported: float
+    partner_reported: float
+    ratio: float | None
+    flag: bool
+
+
+class OutlierOut(BaseModel):
+    period: str
+    partner: str
+    kg: float
+    usd: float
+    usd_per_kg: float
+    z: float
+
+
+class UnitValuesOut(BaseModel):
+    median_usd_per_kg: float | None
+    rows: int
+    years: list[int]
+    yearly: list[Series]  # median USD/kg per year, top partners by weight
+    outliers: list[OutlierOut]
+
+
+class AnalysisOut(BaseModel):
+    hs_code: str
+    origin: OriginOut
+    mirror: list[GapOut]
+    unit_values: UnitValuesOut
+    events: list[EventOut]
+    notices: list[str]
+
+
+def _q(d: dt.date) -> str:
+    return f"{d.year}-Q{(d.month - 1) // 3 + 1}"
+
+
+def _gaps(points: list[analysis.GapPoint]) -> list[GapOut]:
+    return [
+        GapOut(
+            year=g.year,
+            partner=g.partner,
+            mexico_reported=g.mexico_reported,
+            partner_reported=g.partner_reported,
+            ratio=g.ratio,
+            flag=g.flag,
+        )
+        for g in points
+    ]
+
+
+def _origin(o: analysis.OriginShifts) -> OriginOut:
+    shown = o.tested or sorted(o.shares, key=lambda p: -sum(v or 0.0 for v in o.shares[p]))[:3]
+    rest = [p for p in o.shares if p not in shown]
+    shares = [Series(name=p, values=o.shares[p]) for p in shown]
+    if rest:
+        shares.append(
+            Series(
+                name="Other",
+                values=[sum(o.shares[p][i] or 0.0 for p in rest) for i in range(len(o.quarters))],
+            )
+        )
+    return OriginOut(
+        measure=o.measure,
+        quarters=[_q(q) for q in o.quarters],
+        shares=shares,
+        tested=o.tested,
+        changes=[
+            ChangeOut(partner=c.node, quarter=_q(c.month), before=c.before, after=c.after)
+            for c in o.changes
+        ],
+        displacements=[
+            DisplacementOut(
+                partner=d.node,
+                quarter=_q(d.month),
+                drop=d.drop,
+                gains=[GainOut(partner=n, rise=r) for n, r in d.gains],
+            )
+            for d in o.displacements
+            if d.gains
+        ],
+    )
+
+
+def _unit_values(u: analysis.UnitValues, limit: int = 15) -> UnitValuesOut:
+    years = sorted({y for series in u.yearly.values() for y in series})
+    return UnitValuesOut(
+        median_usd_per_kg=u.median_usd_per_kg,
+        rows=u.rows,
+        years=years,
+        yearly=[Series(name=p, values=[s.get(y) for y in years]) for p, s in u.yearly.items()],
+        outliers=[
+            OutlierOut(
+                period=f"{v.period:%Y-%m}",
+                partner=v.partner,
+                kg=v.kg,
+                usd=v.usd,
+                usd_per_kg=v.usd_per_kg,
+                z=v.z,
+            )
+            for v in u.outliers[:limit]
+        ],
+    )
+
+
+@router.get("/analysis", response_model=AnalysisOut)
+def analysis_for_code(
+    session: DB,
+    hs: Annotated[str, Query(pattern=r"^\d{4}(\.\d{2})?$")],
+    measure: Literal["usd", "kg"] = "usd",
+) -> AnalysisOut:
+    """Origin shifts, mirror gaps, unit values and policy events for one HS code."""
+    if hs not in _items(session):
+        raise HTTPException(404, f"{hs} is not a watchlist HS code")
+    return AnalysisOut(
+        hs_code=hs,
+        origin=_origin(analysis.origin_shifts(session, hs, measure)),
+        mirror=_gaps(analysis.mirror_gaps(session, [hs])),
+        unit_values=_unit_values(analysis.unit_values(session, hs)),
+        events=_events(session, [hs]),
+        notices=analysis.NOTICES,
+    )
+
+
+class CodeTotal(BaseModel):
+    hs_code: str
+    names: list[str]
+    total: float
+
+
+class RoleOut(BaseModel):
+    role: str
+    ir: int
+    measure: str
+    unit: str
+    codes: list[str]
+    years: list[int]
+    partial_years: list[int]
+    imports_by_partner: list[Series]
+    by_code: list[CodeTotal]  # which codes carry the total, largest first
+    mirror: list[GapOut]
+    events: list[EventOut]
+    notices: list[str]
+
+
+@router.get("/roles/{role}", response_model=RoleOut)
+def role_totals(
+    session: DB,
+    role: str,
+    measure: Literal["usd", "kg"] = "usd",
+    specific_only: bool = True,
+) -> RoleOut:
+    """Mexico's imports by origin summed over one role's HS codes (IR 8 drone components,
+    firearms, mining hardware), with the mirror comparison for the same codes."""
+    if role not in WATCHLIST_ROLES:
+        raise HTTPException(404, f"unknown role {role!r}")
+    r = analysis.role_imports(session, role, measure, specific_only=specific_only)
+    items = _items(session)
+    return RoleOut(
+        role=role,
+        ir=WATCHLIST_IR[role],
+        measure=measure,
+        unit="USD" if measure == "usd" else "kg",
+        codes=r.codes,
+        years=r.years,
+        partial_years=r.partial_years,
+        imports_by_partner=[Series(name=p, values=list(v)) for p, v in r.series.items()],
+        by_code=[
+            CodeTotal(hs_code=c, names=[i.name for i in items.get(c, [])], total=t)
+            for c, t in r.by_code.items()
+        ],
+        mirror=_gaps(analysis.mirror_gaps(session, r.codes)),
+        events=_events(session, r.codes),
+        notices=analysis.NOTICES,
     )
 
 

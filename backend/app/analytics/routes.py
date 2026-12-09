@@ -297,30 +297,41 @@ def segments(values: list[float], *, min_size: int = MIN_SEGMENT) -> list[int]:
     return sorted(set(starts))
 
 
-def changes_for(node: str, months: list[dt.date], share: list[float | None]) -> list[Change]:
+def changes_for(
+    node: str,
+    months: list[dt.date],
+    share: list[float | None],
+    *,
+    min_size: int = MIN_SEGMENT,
+    min_shift: float = MIN_SHIFT,
+) -> list[Change]:
     values = [s if s is not None else 0.0 for s in share]
-    starts = segments(values)
+    starts = segments(values, min_size=min_size)
     bounds = [*starts, len(values)]
     found: list[Change] = []
     for k in range(1, len(starts)):
         before = values[bounds[k - 1] : bounds[k]]
         after = values[bounds[k] : bounds[k + 1]]
         change = Change(node, months[bounds[k]], statistics.fmean(before), statistics.fmean(after))
-        if abs(change.delta) >= MIN_SHIFT:
+        if abs(change.delta) >= min_shift:
             found.append(change)
     return found
 
 
 def displacement(
-    change: Change, months: list[dt.date], shares: dict[str, list[float | None]]
+    change: Change,
+    months: list[dt.date],
+    shares: dict[str, list[float | None]],
+    *,
+    window: int = WINDOW,
 ) -> Displacement:
     t = months.index(change.month)
     gains: list[tuple[str, float]] = []
     for node, share in shares.items():
         if node == change.node:
             continue
-        before = [s for s in share[max(0, t - WINDOW) : t] if s is not None]
-        after = [s for s in share[t : t + WINDOW] if s is not None]
+        before = [s for s in share[max(0, t - window) : t] if s is not None]
+        after = [s for s in share[t : t + window] if s is not None]
         if not before or not after:
             continue
         rise = statistics.fmean(after) - statistics.fmean(before)

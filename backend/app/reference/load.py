@@ -56,6 +56,7 @@ from app.reference.schemas import (
     Geometry,
     NodeCollection,
     SourceFile,
+    TradeEventFile,
     WatchlistFile,
 )
 
@@ -88,6 +89,7 @@ class _Parsed:
     adjacency: AdjacencyFile | None = None
     watchlist: WatchlistFile | None = None
     edges: EdgeFile | None = None
+    trade_events: TradeEventFile | None = None
 
 
 def _ewkt(geom: BaseGeometry) -> Any:
@@ -169,10 +171,39 @@ def parse_reference_dir(ref_dir: Path) -> tuple[_Parsed, list[str]]:
     parsed.edges = _optional(EdgeFile, ref_dir / "edges.yaml", skipped)
     _check_edges(parsed)
 
+    parsed.trade_events = _optional(TradeEventFile, ref_dir / "trade_events.yaml", skipped)
+    _check_trade_events(parsed)
+
     _check_unique([f.properties.slug for c in parsed.areas for f in c.features], "area slug")
     if parsed.nodes:
         _check_unique([f.properties.slug for f in parsed.nodes.features], "node slug")
     return parsed, skipped
+
+
+def _check_trade_events(parsed: _Parsed) -> None:
+    """Every event names watchlist items that exist and applies to something."""
+    if parsed.trade_events is None:
+        return
+    items = {i.slug for i in parsed.watchlist.items} if parsed.watchlist else set()
+    for event in parsed.trade_events.events:
+        where = f"trade_events.yaml: {event.slug}"
+        if not event.applies_to.items and not event.applies_to.roles:
+            raise ReferenceDataError(f"{where} applies to nothing")
+        unknown = [s for s in event.applies_to.items if s not in items]
+        if unknown:
+            raise ReferenceDataError(f"{where} names unknown watchlist items {unknown}")
+    _check_unique([e.slug for e in parsed.trade_events.events], "trade event slug")
+
+
+def trade_events(ref_dir: Path) -> TradeEventFile | None:
+    """The validated policy-event markers (not stored in the database; read where shown)."""
+    skipped: list[str] = []
+    parsed = _Parsed(
+        watchlist=_optional(WatchlistFile, ref_dir / "watchlist.yaml", skipped),
+        trade_events=_optional(TradeEventFile, ref_dir / "trade_events.yaml", skipped),
+    )
+    _check_trade_events(parsed)
+    return parsed.trade_events
 
 
 def _check_edges(parsed: _Parsed) -> None:

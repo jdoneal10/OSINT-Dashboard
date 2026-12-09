@@ -28,8 +28,10 @@ import type {
   LabelQueue,
   LabelRecord,
   MetricSeries,
+  PrecursorAnalysis,
   PrecursorCode,
   PrecursorTrade,
+  RoleTotals,
   MonthCount,
   MunicipalityProps,
   NodeProps,
@@ -124,6 +126,10 @@ export const api = {
   precursorCodes: (init?: RequestInit) => getJson<PrecursorCode[]>('/precursors/codes', init),
   precursorTrade: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<PrecursorTrade>(`/precursors/trade${toQuery(params)}`, init),
+  precursorAnalysis: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<PrecursorAnalysis>(`/precursors/analysis${toQuery(params)}`, init),
+  roleTotals: (role: string, params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<RoleTotals>(`/precursors/roles/${encodeURIComponent(role)}${toQuery(params)}`, init),
   infrastructureCategories: (init?: RequestInit) =>
     getJson<InfrastructureCategory[]>('/reference/infrastructure/categories', init),
   snapshots: (init?: RequestInit) => getJson<SnapshotSummary[]>('/snapshots', init),

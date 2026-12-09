@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react'
-import { usePrecursorCodes, usePrecursorTrade } from '../api/hooks'
+import { usePrecursorAnalysis, usePrecursorCodes, usePrecursorTrade } from '../api/hooks'
 import type { PrecursorCode, PrecursorTrade } from '../api/types'
 import Chart, { type ChartOption } from '../components/charts/Chart'
 import Panel from '../components/news/Panel'
+import RoleTotals from '../components/precursors/RoleTotals'
+import TradeAnalysis from '../components/precursors/TradeAnalysis'
 import { quantity } from '../lib/format'
+import { compact, eventMarkLine, PARTNER_COLORS as PARTNER } from '../lib/trade'
 
 const INPUT =
   'border-ink-700 bg-ink-800 text-ink-100 rounded border px-2 py-1 text-xs focus:border-sky-500 focus:outline-none'
@@ -16,13 +19,6 @@ const ROLE_GROUPS: { roles: string[]; label: string; ir: string }[] = [
   { roles: ['mining_hardware'], label: 'Crypto-mining hardware', ir: 'IR 9' },
   { roles: ['firearm', 'ammunition'], label: 'Firearms and ammunition', ir: 'IR 5' },
 ]
-
-const PARTNER = '#38bdf8 #a78bfa #f59e0b #34d399 #f472b6 #94a3b8 #64748b'.split(' ')
-
-function compact(v: number, unit: string): string {
-  const n = Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(v)
-  return unit === 'USD' ? `$${n}` : `${n} kg`
-}
 
 function tradeChart(t: PrecursorTrade): ChartOption {
   return {
@@ -46,6 +42,15 @@ function tradeChart(t: PrecursorTrade): ChartOption {
         barMaxWidth: 18,
         itemStyle: { color: PARTNER[i % PARTNER.length] },
         data: s.values,
+        ...(i === 0
+          ? {
+              markLine: eventMarkLine(
+                t.events,
+                t.periods,
+                t.periods[0]?.length > 4 ? 'month' : 'year',
+              ),
+            }
+          : {}),
       })),
       ...t.mirror.map((s) => ({
         name: s.name,
@@ -124,6 +129,8 @@ export default function PrecursorPage() {
   const t = trade.data
   const option = useMemo(() => (t ? tradeChart(t) : null), [t])
   const hasTrade = t ? t.imports_by_partner.length > 0 || t.mirror.length > 0 : false
+  const analysisParams = useMemo(() => ({ hs: code?.hs_code, measure }), [code, measure])
+  const analysis = usePrecursorAnalysis(analysisParams, Boolean(code))
 
   return (
     <div className="h-full overflow-y-auto px-6 py-4">
@@ -132,8 +139,10 @@ export default function PrecursorPage() {
           <h1 className="text-ink-100 text-lg font-semibold">Precursors and procured goods</h1>
           <p className="text-ink-500 max-w-4xl text-xs">
             Monthly trade for each watchlist HS code (IR 4; PLAN.md decision 23): Mexico&apos;s
-            reported imports by origin, and what China, India and the United States report exporting
-            to Mexico. Source: UN Comtrade. Trends, not ports or importers.
+            reported imports by origin; what China, India, the United States, Germany, Hong Kong and
+            the Netherlands report exporting to Mexico; shifts in origin, mirror gaps, unusual
+            prices and cited policy events. Source: UN Comtrade. Trends, not ports or importers;
+            every flag is a cue to examine.
           </p>
         </header>
 
@@ -236,38 +245,14 @@ export default function PrecursorPage() {
               )}
               <p className="text-ink-500 mt-1 text-[11px]">
                 Bars: Mexico&apos;s reported imports by origin. Dashed lines: partner-reported
-                exports to Mexico. Source: UN Comtrade.
+                exports to Mexico. Dotted lines: cited policy events. Source: UN Comtrade.
               </p>
             </Panel>
 
-            {t && t.gaps.length > 0 && (
-              <Panel title="Mirror comparison by year" aside={t.unit}>
-                <table className="w-full text-xs">
-                  <thead className="text-ink-500 text-left">
-                    <tr>
-                      <th className="py-1 font-medium">Year</th>
-                      <th className="font-medium">Partner</th>
-                      <th className="text-right font-medium">Mexico reports importing</th>
-                      <th className="text-right font-medium">Partner reports exporting</th>
-                    </tr>
-                  </thead>
-                  <tbody className="text-ink-300">
-                    {t.gaps.map((g) => (
-                      <tr key={`${g.year}-${g.partner}`} className="border-ink-800 border-t">
-                        <td className="py-1">{g.year}</td>
-                        <td>{g.partner}</td>
-                        <td className="text-right">
-                          {g.mexico_reported == null ? '—' : compact(g.mexico_reported, t.unit)}
-                        </td>
-                        <td className="text-right">
-                          {g.partner_reported == null ? '—' : compact(g.partner_reported, t.unit)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Panel>
+            {analysis.error && (
+              <p className="text-xs text-rose-300">Could not load the trade analysis.</p>
             )}
+            {analysis.data && <TradeAnalysis analysis={analysis.data} />}
 
             <Panel title="Recent precursor seizures" aside="each seizure counted once">
               {t && t.seizures.length === 0 && (
@@ -287,7 +272,7 @@ export default function PrecursorPage() {
             {t && (
               <Panel title="Caveats">
                 <ul className="text-ink-400 list-disc space-y-1 pl-4 text-[11px]">
-                  {t.notices.map((n) => (
+                  {[...new Set([...t.notices, ...(analysis.data?.notices ?? [])])].map((n) => (
                     <li key={n}>{n}</li>
                   ))}
                 </ul>
@@ -295,6 +280,8 @@ export default function PrecursorPage() {
             )}
           </div>
         </div>
+
+        <RoleTotals />
       </div>
     </div>
   )

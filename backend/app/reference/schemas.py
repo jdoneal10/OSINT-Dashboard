@@ -274,3 +274,47 @@ class EdgeFile(BaseModel):
     version: int = 1
     citations: dict[str, Citation] = Field(default_factory=dict)
     edges: list[EdgeEntry]
+
+
+# --------------------------------------------------------------------------- trade policy events
+
+
+class AppliesTo(BaseModel):
+    """Which watchlist items an event concerns: named items, whole roles, or both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[str] = Field(default_factory=list)
+    roles: list[str] = Field(default_factory=list)
+
+    @field_validator("roles")
+    @classmethod
+    def _known_roles(cls, v: list[str]) -> list[str]:
+        unknown = [r for r in v if r not in WATCHLIST_ROLES]
+        if unknown:
+            raise ValueError(f"unknown roles {unknown}; expected some of {WATCHLIST_ROLES}")
+        return v
+
+
+class TradeEventEntry(BaseModel):
+    """A dated control or reform marked on the precursor panel's trade charts (ADR 0019)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=64)
+    date: dt.date
+    country: str = Field(pattern=r"^[A-Z]{3}$")
+    title: str = Field(min_length=3, max_length=80)
+    summary: str = Field(min_length=3)
+    applies_to: AppliesTo
+    sources: Cited
+
+    _cited = field_validator("sources")(_nonempty)
+
+
+class TradeEventFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = 1
+    citations: dict[str, Citation] = Field(default_factory=dict)
+    events: list[TradeEventEntry]

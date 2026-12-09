@@ -385,3 +385,18 @@ export const usePrecursorTrade = (params: Record<string, unknown>, enabled: bool
     enabled,
     placeholderData: keepPreviousData,
   })
+
+export const usePrecursorAnalysis = (params: Record<string, unknown>, enabled: boolean) =>
+  useQuery({
+    queryKey: ['precursors', 'analysis', params],
+    queryFn: ({ signal }) => api.precursorAnalysis(params, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+
+export const useRoleTotals = (role: string, params: Record<string, unknown>) =>
+  useQuery({
+    queryKey: ['precursors', 'roles', role, params],
+    queryFn: ({ signal }) => api.roleTotals(role, params, { signal }),
+    placeholderData: keepPreviousData,
+  })

@@ -2,13 +2,15 @@
 
 Two pulls per year of data:
 - Mexico's reported imports from every partner (``M``), the main series;
-- China's, India's and the United States' reported exports to Mexico (``X``), the mirror
-  that cross-checks Mexico's declarations.
+- reported exports to Mexico (``X``) from China, India and the United States, and since
+  2026-12-08 from Germany, Hong Kong and the Netherlands (re-routing through Europe and
+  re-export hubs; ADR 0019 part 2 amendment): the mirror that cross-checks Mexico's
+  declarations.
 
 One call covers one reporter, one flow and the twelve months of one year, for every watchlist
 HS code at once. The owner's free key (Keychain ``COMTRADE_KEY``) goes in the
 ``Ocp-Apim-Subscription-Key`` header, never the URL, so it cannot reach a log line or a raw
-file name. Free tier: 500 calls a day, 1 a second; a full backfill from 2018 is about 36 calls.
+file name. Free tier: 500 calls a day, 1 a second; a full backfill from 2018 is about 63 calls.
 
 Rows upsert on reporter, partner, HS code, month and flow, so re-runs never duplicate.
 Comtrade revises as countries resubmit; every pull is kept in ``data/raw/comtrade/``, so the
@@ -62,6 +64,9 @@ QUERIES = (
     Query("156", "CHN", "X", MEXICO),
     Query("699", "IND", "X", MEXICO),
     Query("842", "USA", "X", MEXICO),
+    Query("276", "DEU", "X", MEXICO),
+    Query("344", "HKG", "X", MEXICO),
+    Query("528", "NLD", "X", MEXICO),
 )
 FLOWS = {"M": "import", "X": "export"}
 

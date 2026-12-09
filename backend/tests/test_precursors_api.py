@@ -72,8 +72,7 @@ def test_trade_series_and_gap_years(seeded: Session, client: TestClient) -> None
     assert [s["name"] for s in out["imports_by_partner"]] == ["CHN", "IND"]
     assert out["mexico_total"]["values"] == [100.0]
     assert out["mirror"][0]["name"].startswith("CHN")
-    chn = next(g for g in out["gaps"] if g["partner"] == "CHN")
-    assert (chn["mexico_reported"], chn["partner_reported"]) == (70.0, 90.0)
+    assert [e["slug"] for e in out["events"]] == ["mx-lfcpq-reform"]  # NPP is a precursor
     assert any("UN Comtrade" in n for n in out["notices"])
     kg = client.get("/precursors/trade", params={"hs": "2933.37", "measure": "kg"}).json()
     assert kg["unit"] == "kg"
