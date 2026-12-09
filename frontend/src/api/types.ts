@@ -980,3 +980,31 @@ export interface PrecursorTrade {
   }[]
   notices: string[]
 }
+
+// ---------------------------------------------------------------- Phase 4: route indicators (decision 21)
+
+export interface RouteFamily {
+  slug: string
+  label: string
+  unit: string
+  groups: string[]
+  group_names: Record<string, string>
+}
+
+export interface RouteIndicator {
+  family: RouteFamily
+  group: string
+  months: string[]
+  totals: number[]
+  nodes: {
+    slug: string
+    name: string
+    tested: boolean
+    shares: (number | null)[]
+    weight_shares: (number | null)[] | null
+  }[]
+  changes: { node: string; month: string; before: number; after: number; delta: number }[]
+  displacements: { node: string; month: string; drop: number; gains: [string, number][] }[]
+  method: string
+  notices: string[]
+}

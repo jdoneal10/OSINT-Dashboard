@@ -14,6 +14,7 @@ import PersonsPage from './pages/PersonsPage'
 import PatternsPage from './pages/PatternsPage'
 import PrecursorPage from './pages/PrecursorPage'
 import PriorityPage from './pages/PriorityPage'
+import RoutesPage from './pages/RoutesPage'
 import SnapshotPage from './pages/SnapshotPage'
 import UxsLabelingPage from './pages/UxsLabelingPage'
 
@@ -32,6 +33,7 @@ export const routes: RouteObject[] = [
       { path: 'priority/:topic', element: <PriorityPage /> },
       { path: 'patterns', element: <PatternsPage /> },
       { path: 'precursors', element: <PrecursorPage /> },
+      { path: 'routes', element: <RoutesPage /> },
       { path: 'persons', element: <PersonsPage /> },
       { path: 'persons/review', element: <MergeReviewPage /> },
       { path: 'persons/:id', element: <PersonPage /> },

@@ -32,6 +32,8 @@ import type {
   PrecursorCode,
   PrecursorTrade,
   RoleTotals,
+  RouteFamily,
+  RouteIndicator,
   MonthCount,
   MunicipalityProps,
   NodeProps,
@@ -130,6 +132,9 @@ export const api = {
     getJson<PrecursorAnalysis>(`/precursors/analysis${toQuery(params)}`, init),
   roleTotals: (role: string, params: Record<string, unknown>, init?: RequestInit) =>
     getJson<RoleTotals>(`/precursors/roles/${encodeURIComponent(role)}${toQuery(params)}`, init),
+  routeFamilies: (init?: RequestInit) => getJson<RouteFamily[]>('/routes/families', init),
+  routeIndicator: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<RouteIndicator>(`/routes/indicators${toQuery(params)}`, init),
   infrastructureCategories: (init?: RequestInit) =>
     getJson<InfrastructureCategory[]>('/reference/infrastructure/categories', init),
   snapshots: (init?: RequestInit) => getJson<SnapshotSummary[]>('/snapshots', init),

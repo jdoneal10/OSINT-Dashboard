@@ -22,6 +22,7 @@ class FamilyOut(BaseModel):
     label: str
     unit: str
     groups: list[str]
+    group_names: dict[str, str]  # display name per group: a drug type, "All", or a state
 
 
 class NodeSeries(BaseModel):
@@ -59,21 +60,38 @@ class IndicatorOut(BaseModel):
     notices: list[str]
 
 
-def _family(f: routes.Family) -> FamilyOut:
-    return FamilyOut(slug=f.slug, label=f.label, unit=f.unit, groups=list(f.groups))
+def _family(f: routes.Family, states: dict[str, str]) -> FamilyOut:
+    def name(g: str) -> str:
+        if g == "all":
+            return "All of Mexico" if f.slug in routes.METHOD_FIELDS else "All"
+        return states.get(g, g[:1].upper() + g[1:])
+
+    return FamilyOut(
+        slug=f.slug,
+        label=f.label,
+        unit=f.unit,
+        groups=list(f.groups),
+        group_names={g: name(g) for g in f.groups},
+    )
+
+
+def _states(session: Session) -> dict[str, str]:
+    return routes.names(session, routes.CORRIDOR_STATES)
 
 
 METHOD = (
     f"Each node's share of the family's monthly total. Change points: penalized mean-shift "
     f"segmentation, segments of at least {routes.MIN_SEGMENT} months, shifts of at least "
-    f"{routes.MIN_SHIFT:.0%} of share. Displacement: other nodes whose share rose over the "
+    f"{round(routes.MIN_SHIFT * 100)} percentage points of share. Displacement: other nodes "
+    f"whose share rose over the "
     f"{routes.WINDOW} months after a fall."
 )
 
 
 @router.get("/families", response_model=list[FamilyOut])
-def families() -> list[FamilyOut]:
-    return [_family(f) for f in routes.FAMILIES.values()]
+def families(session: DB) -> list[FamilyOut]:
+    states = _states(session)
+    return [_family(f, states) for f in routes.FAMILIES.values()]
 
 
 @router.get("/indicators", response_model=IndicatorOut)
@@ -90,7 +108,7 @@ def indicators(
     ind = routes.indicator(session, family, group)
     order = sorted(ind.shares, key=lambda n: -sum(s or 0.0 for s in ind.shares[n]))
     return IndicatorOut(
-        family=_family(fam),
+        family=_family(fam, _states(session)),
         group=group,
         months=ind.months,
         totals=ind.totals,

@@ -400,3 +400,18 @@ export const useRoleTotals = (role: string, params: Record<string, unknown>) =>
     queryFn: ({ signal }) => api.roleTotals(role, params, { signal }),
     placeholderData: keepPreviousData,
   })
+
+export const useRouteFamilies = () =>
+  useQuery({
+    queryKey: ['routes', 'families'],
+    queryFn: ({ signal }) => api.routeFamilies({ signal }),
+    staleTime: 10 * 60 * 1000,
+  })
+
+export const useRouteIndicator = (params: Record<string, unknown>, enabled: boolean) =>
+  useQuery({
+    queryKey: ['routes', 'indicator', params],
+    queryFn: ({ signal }) => api.routeIndicator(params, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+  })

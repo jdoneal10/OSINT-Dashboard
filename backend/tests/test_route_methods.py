@@ -94,3 +94,12 @@ def test_methods_endpoint_serves_a_corridor_state(seeded: Session, client: TestC
         "/routes/indicators", params={"family": "news-seizure-methods", "group": "MX-OAX"}
     )
     assert bad.status_code == 422  # not a corridor state
+
+
+def test_families_name_their_groups(seeded: Session, client: TestClient) -> None:
+    fams = {f["slug"]: f for f in client.get("/routes/families").json()}
+    methods = fams["news-seizure-methods"]["group_names"]
+    assert methods["all"] == "All of Mexico"
+    assert methods["MX-SON"] == "Sonora"
+    assert fams["cbp-seizures-ports"]["group_names"]["Fentanyl"] == "Fentanyl"
+    assert fams["news-seizures"]["group_names"]["precursor"] == "Precursor"
