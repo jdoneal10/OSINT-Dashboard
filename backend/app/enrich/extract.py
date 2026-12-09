@@ -51,7 +51,7 @@ from app.db.models import (
 from app.db.session import session_factory
 from app.enrich import person_guard, persons, text_guard
 from app.enrich.actors import ActorIndex
-from app.enrich.geocode import geocode, in_aoi
+from app.enrich.geocode import area_names, geocode, in_aoi
 from app.enrich.llm import batch as llm_batch
 from app.enrich.llm.client import BudgetPausedError, Gateway, Provenance
 from app.enrich.llm.pricing import HAIKU
@@ -928,6 +928,9 @@ def store_extraction(
         when, exact = _date(e.event_date, fallback_date)
         geo = geocode(session, place=e.location.place, municipality=e.location.municipality,
                       state=e.location.state, country=e.location.country)  # fmt: skip
+        state_name, municipality_name = (
+            area_names(session, geo.admin1_code, geo.admin2_code) if geo else (None, None)
+        )
         kind, theft = grid_fields(e)
         uxs = e.uxs
         if uxs is not None and government_drone(e.description):
@@ -963,8 +966,8 @@ def store_extraction(
             energy_indicators=list(dict.fromkeys(e.energy_indicators)),
             admin1_code=geo.admin1_code if geo else None,
             admin2_code=geo.admin2_code if geo else None,
-            admin1_name=e.location.state,
-            admin2_name=e.location.municipality,
+            admin1_name=state_name or e.location.state,
+            admin2_name=municipality_name or e.location.municipality,
             location_name=e.location.place,
             geo_precision=geo.precision if geo else None,
             time_precision=_PRECISION[e.date_precision] if exact else 3,

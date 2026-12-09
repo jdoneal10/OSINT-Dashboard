@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    Annotation,
     Document,
     Event,
     EventCluster,
@@ -153,3 +154,25 @@ def test_document_page_shows_how_many_documents_report_the_seizure(
     seizure = client.get(f"/documents/{d2}").json()["seizures"][0]
     assert (seizure["duplicate_of_id"], seizure["reports"]) == (first, 2)
     assert client.get(f"/documents/{d1}").json()["seizures"][0]["duplicate_of_id"] is None
+
+
+def test_owner_link_joins_a_total_to_its_itemized_report(seeded: Session) -> None:
+    whole, parts = _doc(seeded, "total"), _doc(seeded, "itemized")
+    total = _seizure(seeded, whole, "precursor chemicals", "468000", "kg")
+    acid = _seizure(seeded, parts, "precursor chemicals", "169728", "kg")
+    citric = _seizure(seeded, parts, "precursor chemicals", "27108", "kg")
+    seeded.commit()
+    assert sg.group_seizures(seeded)["duplicates"] == 0  # no item matches the total
+
+    sg.link_same(seeded, total, acid, "the announced total of the same shipment")
+    seeded.commit()
+    for _ in range(2):  # the link is re-applied on every regroup
+        sg.group_seizures(seeded)
+        seeded.commit()
+        seeded.expire_all()
+        dup = {s.id: s.duplicate_of_id for s in seeded.scalars(select(Seizure))}
+        assert dup == {total: acid, acid: None, citric: None}
+    notes = seeded.scalars(select(Annotation.body).where(Annotation.target_table == "documents"))
+    assert sum(n.startswith("Hand-corrected:") for n in notes) == 2  # kept from re-extraction
+    with pytest.raises(ValueError, match="no seizure"):
+        sg.link_same(seeded, total, 999_999, "missing")

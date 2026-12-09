@@ -13,6 +13,7 @@ X status relayed by both PiX and Dataminr) count as one independent source.
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import hashlib
 import logging
@@ -31,6 +32,8 @@ from app.db.models import (
     Source,
     event_documents,
 )
+from app.db.session import session_factory
+from app.enrich.extract import mark_corrected
 
 log = logging.getLogger(__name__)
 
@@ -349,3 +352,45 @@ def cluster_events(session: Session, today: dt.date | None = None) -> dict[str, 
     counts["acled"] = attach_acled(session, today) if get_settings().acled_llm_consent else 0
     log.info("clustering: %s (%d touched, %d pruned)", counts, len(touched), pruned)
     return counts
+
+
+def merge_clusters(session: Session, keep: int, drop: int) -> int:
+    """Owner correction: move cluster ``drop``'s events into ``keep`` when clustering split
+    one incident (reports a day apart, or one without a point). Both clusters are refreshed by
+    ``prune_clusters``; ``drop`` is deleted and ``keep``'s analysis re-runs. The moved
+    reports are marked hand-corrected so re-extraction does not rebuild them into a new
+    cluster. Returns the number of events moved."""
+    if keep == drop or session.get(EventCluster, keep) is None:
+        raise ValueError(f"cannot merge cluster {drop} into {keep}")
+    moved = list(session.scalars(select(Event.id).where(Event.cluster_id == drop)))
+    if not moved:
+        raise ValueError(f"cluster {drop} has no events")
+    session.execute(update(Event).where(Event.cluster_id == drop).values(cluster_id=keep))
+    docs = session.scalars(
+        select(event_documents.c.document_id).where(event_documents.c.event_id.in_(moved))
+    )
+    for doc_id in set(docs):
+        mark_corrected(session, doc_id, f"events moved from cluster {drop} into {keep}")
+    prune_clusters(session)
+    return len(moved)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.enrich.dedupe")
+    parser.add_argument(
+        "--merge",
+        nargs=2,
+        type=int,
+        metavar=("KEEP", "DROP"),
+        required=True,
+        help="move cluster DROP's events into KEEP (one incident, split)",
+    )
+    args = parser.parse_args(argv)
+    with session_factory()() as session, session.begin():
+        n = merge_clusters(session, *args.merge)
+    print(f"moved {n} event(s) from cluster {args.merge[1]} into {args.merge[0]}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

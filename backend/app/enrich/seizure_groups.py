@@ -18,8 +18,15 @@ Small common lots ("1 rifle, 2 magazines") never link two documents on their own
 the same document are never grouped together. Checked on 2026-12-04: 15 of 16 sampled document
 pairs were plainly the same seizure and the 16th plausibly so.
 
+Owner links: a total that one report gives and another splits by item (468 t of precursors,
+and the same shipment as four chemicals) matches no item, so the rules cannot see it. The
+owner links such a record to one it repeats with ``--same SEIZURE OTHER``; the link is an
+annotation on the seizure and is applied on every regroup, so it survives the pipeline's
+passes. Both documents are marked hand-corrected so re-extraction keeps their record IDs.
+
     python -m app.enrich.seizure_groups            # regroup the last LOOKBACK_DAYS
     python -m app.enrich.seizure_groups --rebuild  # regroup every seizure
+    python -m app.enrich.seizure_groups --same 5555 5449 --why "..."  # owner link
 """
 
 from __future__ import annotations
@@ -36,8 +43,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.db.models import Event, Seizure, event_documents, seizure_documents
+from app.db.models import Annotation, Event, Seizure, event_documents, seizure_documents
 from app.db.session import session_factory
+from app.enrich.extract import mark_corrected
 
 log = logging.getLogger(__name__)
 
@@ -173,6 +181,60 @@ class _Groups:
         self.docs[keep] |= self.docs.pop(drop)
         return True
 
+    def attach(self, dup: int, other: int) -> bool:
+        """Owner link: ``dup``'s group joins ``other``'s, whose record stands for both, so a
+        total linked to one of its parts never leaves the other parts counted twice."""
+        rd, ro = self.find(dup), self.find(other)
+        if rd == ro or self.docs[rd] & self.docs[ro]:
+            return False
+        self.parent[rd] = ro
+        self.docs[ro] |= self.docs.pop(rd)
+        return True
+
+
+SAME_AS = "Same seizure as "
+
+
+def owner_links(session: Session) -> list[tuple[int, int]]:
+    """(seizure, the seizure it repeats) for every owner link."""
+    out = []
+    for target, body in session.execute(
+        select(Annotation.target_id, Annotation.body).where(
+            Annotation.target_table == "seizures", Annotation.body.startswith(SAME_AS)
+        )
+    ):
+        other = body.removeprefix(SAME_AS).split(":", 1)[0].strip()
+        if other.isdigit():
+            out.append((int(target), int(other)))
+    return out
+
+
+def link_same(session: Session, seizure_id: int, other_id: int, why: str) -> None:
+    """Record that ``seizure_id`` reports the same seizure as ``other_id`` (owner's call), and
+    protect both documents from re-extraction, which would replace the record IDs."""
+    found = set(session.scalars(select(Seizure.id).where(Seizure.id.in_([seizure_id, other_id]))))
+    if found != {seizure_id, other_id}:
+        raise ValueError(f"no seizure {sorted({seizure_id, other_id} - found)}")
+    session.add(
+        Annotation(
+            target_table="seizures", target_id=seizure_id, body=f"{SAME_AS}{other_id}: {why}"
+        )
+    )
+    docs = session.scalars(
+        select(seizure_documents.c.document_id).where(
+            seizure_documents.c.seizure_id.in_([seizure_id, other_id])
+        )
+    )
+    for doc_id in set(docs):
+        mark_corrected(session, doc_id, f"seizure {seizure_id} linked as the same as {other_id}")
+    session.flush()
+
+
+def _apply_owner_links(session: Session, groups: _Groups) -> None:
+    for a_id, b_id in owner_links(session):
+        if a_id in groups.parent and b_id in groups.parent:  # both in this regroup's window
+            groups.attach(a_id, b_id)
+
 
 def group_seizures(session: Session, since: dt.date | None = None) -> dict[str, int]:
     """Regroup seizures dated on or after ``since`` (all of them when None)."""
@@ -207,6 +269,7 @@ def group_seizures(session: Session, since: dt.date | None = None) -> dict[str, 
                 break
             for x, y in same_seizure(a, b, bool(clusters[a.id] & clusters[b.id])):
                 groups.union(x.id, y.id)
+    _apply_owner_links(session, groups)
 
     ids = [i.id for i in items]
     session.execute(update(Seizure).where(Seizure.id.in_(ids)).values(duplicate_of_id=None))
@@ -232,9 +295,16 @@ def run_groups() -> dict[str, int]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.enrich.seizure_groups")
     parser.add_argument("--rebuild", action="store_true", help="regroup every seizure")
+    parser.add_argument("--same", nargs=2, type=int, metavar=("SEIZURE", "OTHER"),
+                        help="owner link: SEIZURE reports the same seizure as OTHER")  # fmt: skip
+    parser.add_argument("--why", default="owner link", help="reason recorded with --same")
     args = parser.parse_args(argv)
     configure_logging(get_settings().log_level)
-    if args.rebuild:
+    if args.same:
+        with session_factory()() as session, session.begin():
+            link_same(session, args.same[0], args.same[1], args.why)
+            out = group_seizures(session)
+    elif args.rebuild:
         with session_factory()() as session, session.begin():
             out = group_seizures(session)
     else:

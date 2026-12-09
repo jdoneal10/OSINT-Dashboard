@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.orm import Session
 
-from app.enrich.geocode import geocode, in_aoi, resolve_state
+from app.enrich.geocode import area_names, geocode, in_aoi, resolve_state
 from app.reference.inegi_load import load
 
 FIX = Path(__file__).parent / "fixtures" / "inegi"
@@ -109,3 +109,14 @@ def test_us_border_states_and_ports(
 )
 def test_in_aoi(country: str | None, state: str | None, expected: bool) -> None:
     assert in_aoi(country, state) is expected
+
+
+def test_area_names_come_from_the_gazetteer(gazetteer: Session) -> None:
+    r = geocode(gazetteer, place=None, municipality="municipio sintetico", state="BC")
+    assert r is not None
+    assert area_names(gazetteer, r.admin1_code, r.admin2_code) == (
+        "Baja California",
+        "Municipio Sintético",
+    )
+    assert area_names(gazetteer, "MX-MEX", None) == ("Estado de México", None)
+    assert area_names(gazetteer, None, "99999") == (None, None)

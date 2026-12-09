@@ -231,6 +231,32 @@ def _geocode_us(
     return None
 
 
+# INEGI names the State of Mexico "México"; spelled out so it is never read as the country.
+ADMIN1_DISPLAY = {"MX-MEX": "Estado de México"}
+
+
+def area_names(
+    session: Session, admin1_code: str | None, admin2_code: str | None
+) -> tuple[str | None, str | None]:
+    """Gazetteer names for resolved codes, stored as a news event's state and municipality so
+    one place has one name ("Culiacán", never also "Culiacan"). None where a code is missing
+    or unknown; the article's own wording stays in the event's location attributes."""
+    admin1 = admin2 = None
+    if admin1_code:
+        admin1 = ADMIN1_DISPLAY.get(admin1_code) or session.scalar(
+            select(ReferenceArea.name).where(
+                ReferenceArea.area_type == "admin1", ReferenceArea.admin1_code == admin1_code
+            )
+        )
+    if admin2_code:
+        admin2 = session.scalar(
+            select(ReferenceArea.name).where(
+                ReferenceArea.area_type == "admin2", ReferenceArea.admin2_code == admin2_code
+            )
+        )
+    return admin1, admin2
+
+
 def in_aoi(country: str | None, state: str | None) -> bool:
     """Whether an extracted location falls in the current AOI.
 

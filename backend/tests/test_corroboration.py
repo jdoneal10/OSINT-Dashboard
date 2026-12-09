@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models import (
+    Annotation,
     ClusterAssessment,
     Document,
     Event,
@@ -327,3 +328,23 @@ def test_pipeline_skips_unavailable_ollama(
     results = pipeline.run_pipeline(["dedupe", "filter", "cluster"])
     assert "skipped" in results["filter"]
     assert results["cluster"] == {"new": 0, "joined": 0, "acled": 0, "scored": 0}
+
+
+def test_owner_merges_a_split_incident(seeded: Session) -> None:
+    sid = _source(seeded, "merge-test", "B")
+    a, b = _doc(seeded, sid, "a", status="extracted"), _doc(seeded, sid, "b", status="extracted")
+    _event(seeded, sid, a, "a", -107.39, 24.80, day=10)
+    _event(seeded, sid, b, "b", -105.0, 22.0, day=14)  # far apart in place and time
+    dedupe.cluster_events(seeded)
+    keep, drop = sorted(set(seeded.scalars(select(Event.cluster_id))))
+    assert dedupe.merge_clusters(seeded, keep, drop) == 1
+    seeded.commit()
+    assert seeded.get(EventCluster, drop) is None
+    merged = seeded.get_one(EventCluster, keep)
+    assert (merged.n_events, merged.n_documents) == (2, 2)
+    assert dedupe.cluster_events(seeded)  # a later clustering pass leaves the merge alone
+    assert set(seeded.scalars(select(Event.cluster_id))) == {keep}
+    notes = seeded.scalars(select(Annotation.body).where(Annotation.target_id == b))
+    assert any(n.startswith("Hand-corrected:") for n in notes)
+    with pytest.raises(ValueError, match="cannot merge"):
+        dedupe.merge_clusters(seeded, keep, keep)
