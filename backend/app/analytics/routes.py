@@ -17,6 +17,15 @@ Families:
   or response detail is used (hard rule 4).
 - ``news-seizures``: news-reported seizures in Mexico, each counted once (ADR 0017), by
   state and drug family. Collection starts 2026-11-11, so it is too short for change points.
+- ``news-seizure-methods`` / ``news-seizure-concealment``: the drug and precursor seizures
+  among them (firearms, ammunition and cash are mostly found on people at arrests, not moved
+  as loads) by the conveyance or concealment the source reports (``extract-v16`` rule S7:
+  how traffickers moved and hid the item, never how it was found). Here the nodes are
+  methods, so a shift
+  shows as one method's share of the stated methods falling while another rises. Groups are
+  all of Mexico or one state of the cited corridor graph (``CORRIDOR_STATES``). Seizures that
+  state no method are left out of the shares and counted in a coverage notice. Too short for
+  change points, like ``news-seizures``.
 
 Change points: optimal partitioning of each node's monthly share into segments of constant
 mean (squared-error cost), with a penalty of ``2 * log(n) * sigma^2`` per change, where sigma
@@ -70,6 +79,14 @@ NEWS_NOTICE = (
     "News-reported seizures, each counted once (ADR 0017). Collection began 2026-11-11, so "
     "the series is too short for change points; counts follow media attention."
 )
+METHOD_NOTICE = (
+    "News-reported drug and precursor seizures, each counted once (ADR 0017), by the method "
+    "the source reports: how traffickers moved or hid the load, never how it was found (hard "
+    "rule 4). Firearms, ammunition and cash are left out: most are found on people at arrests, "
+    "not moved as loads. Collection "
+    "began 2026-11-11, so the series is too short for change points; it shows the method mix "
+    "and builds history. Media attention and reporting habits shape which methods get named."
+)
 SHARE_NOTICE = (
     "A change in share shows that flow moved between nodes, not why. Change points are "
     "statistical cues for the analyst, not findings."
@@ -86,6 +103,16 @@ class Family:
 
 
 CBP_DRUGS = ("Fentanyl", "Methamphetamine", "Cocaine", "Heroin", "Marijuana")
+# States of the Mexican nodes in the cited corridor graph (nodes.geojson + edges.yaml): ports
+# of Manzanillo and Lazaro Cardenas, Guadalajara airport, the Sinaloa, Jalisco and Michoacan
+# lab regions, and the Baja California and Sonora transit hubs. A test keeps this in step.
+CORRIDOR_STATES = ("MX-BCN", "MX-COL", "MX-JAL", "MX-MIC", "MX-SIN", "MX-SON")
+# Seizure families that are smuggled loads; anything else whose substance names a drug counts.
+LOAD_FAMILIES = ("cocaine", "methamphetamine", "fentanyl", "marijuana", "heroin", "precursor")
+METHOD_FIELDS = {
+    "news-seizure-methods": "conveyance",
+    "news-seizure-concealment": "concealment",
+}
 NEWS_DRUGS = ("fentanyl", "methamphetamine", "cocaine", "marijuana", "precursor", "firearms")
 FAMILIES = {
     f.slug: f
@@ -103,6 +130,12 @@ FAMILIES = {
                "events", ("all",), ACLED_NOTICE),
         Family("news-seizures", "News-reported seizures in Mexico, by state",
                "seizures", NEWS_DRUGS, NEWS_NOTICE),
+        Family("news-seizure-methods",
+               "News-reported seizures in Mexico, by stated conveyance (all, or a corridor state)",
+               "seizures", ("all", *CORRIDOR_STATES), METHOD_NOTICE),
+        Family("news-seizure-concealment",
+               "News-reported seizures in Mexico, by stated concealment (all, or a corridor state)",
+               "seizures", ("all", *CORRIDOR_STATES), METHOD_NOTICE),
     )
 }  # fmt: skip
 COMPONENTS = {"ports": "Office of Field Operations", "between": "U.S. Border Patrol"}
@@ -211,6 +244,38 @@ def news_seizure_counts(session: Session, drug: str) -> Counts:
     return {k: dict(v) for k, v in out.items()}
 
 
+def is_load(substance: str) -> bool:
+    fam = seizure_family(substance)
+    return fam in LOAD_FAMILIES or "drug" in fam.lower()
+
+
+def method_counts(session: Session, field: str, state: str) -> tuple[Counts, int, int]:
+    """Drug and precursor seizures in Mexico counted once, by stated method and month, for all
+    of Mexico or one state; also how many such seizures there were and how many stated it."""
+    column = getattr(Seizure, field)
+    stmt = select(column, Seizure.seizure_date, Seizure.substance).where(
+        Seizure.duplicate_of_id.is_(None),
+        Seizure.country_iso3 == "MEX",
+        Seizure.seizure_date >= NEWS_START,
+    )
+    if state != "all":
+        stmt = stmt.where(Seizure.admin1_code == state)
+    out: Counts = defaultdict(lambda: defaultdict(float))
+    total = stated = 0
+    for method, day, substance in session.execute(stmt):
+        if not is_load(substance):
+            continue
+        total += 1
+        if method:
+            stated += 1
+            out[method][day.replace(day=1)] += 1.0
+    return {k: dict(v) for k, v in out.items()}, total, stated
+
+
+def method_label(slug: str) -> str:
+    return "Go-fast boat" if slug == "go_fast_boat" else slug.replace("_", " ").capitalize()
+
+
 def counts_for(session: Session, family: str, group: str) -> Counts:
     drug = None if group == "all" else group
     if family.startswith("cbp-seizures-"):
@@ -221,6 +286,8 @@ def counts_for(session: Session, family: str, group: str) -> Counts:
         return attack_counts(session)
     if family == "news-seizures":
         return news_seizure_counts(session, group)
+    if family in METHOD_FIELDS:
+        return method_counts(session, METHOD_FIELDS[family], group)[0]
     raise KeyError(family)
 
 
@@ -364,6 +431,19 @@ def indicator(session: Session, family: str, group: str) -> Indicator:
     if group not in fam.groups:
         raise KeyError(group)
     months, totals, shares = to_shares(counts_for(session, family, group))
+    if family in METHOD_FIELDS:
+        _, total, stated = method_counts(session, METHOD_FIELDS[family], group)
+        where = "Mexico" if group == "all" else names(session, [group])[group]
+        coverage = (
+            f"{stated} of {total} drug and precursor seizures in {where} since "
+            f"{NEWS_START:%Y-%m-%d} "
+            f"({stated / total:.0%}) state a {METHOD_FIELDS[family]}; the shares cover only those."
+            if total
+            else f"No drug or precursor seizures in {where} since {NEWS_START:%Y-%m-%d}."
+        )
+        ind = Indicator(fam, group, months, totals, shares, {m: method_label(m) for m in shares})
+        ind.notices = [fam.notice, coverage, SHARE_NOTICE]
+        return ind  # too short for change points
     ind = Indicator(fam, group, months, totals, shares, names(session, shares))
     ind.notices = [fam.notice, SHARE_NOTICE]
     if family.startswith("cbp-seizures-"):
@@ -413,6 +493,14 @@ def main(argv: list[str] | None = None) -> int:
             for group in groups:
                 ind = indicator(session, fam, group)
                 span = f"{ind.months[0]:%Y-%m}..{ind.months[-1]:%Y-%m}" if ind.months else "-"
+                if fam in METHOD_FIELDS:  # mix over the whole span, and coverage
+                    print(f"\n{fam} [{group}] {span}: {ind.notices[1]}")
+                    total = sum(ind.totals)
+                    mix = {n: sum(s * t for s, t in zip(v, ind.totals, strict=True) if s)
+                           for n, v in ind.shares.items()}  # fmt: skip
+                    for n, k in sorted(mix.items(), key=lambda kv: -kv[1]):
+                        print(f"  {ind.names[n]:<24} {k:4.0f}  {k / total:6.1%}")
+                    continue
                 print(f"\n{fam} [{group}] {span}: {len(ind.tested)} nodes tested, "
                       f"{len(ind.changes)} changes")  # fmt: skip
                 for c in ind.changes:
