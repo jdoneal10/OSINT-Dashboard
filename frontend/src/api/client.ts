@@ -140,6 +140,11 @@ export const api = {
   snapshots: (init?: RequestInit) => getJson<SnapshotSummary[]>('/snapshots', init),
   snapshot: (name: string, init?: RequestInit) =>
     getJson<Snapshot>(`/snapshots/${encodeURIComponent(name)}`, init),
+  /** The saved PNG of a map snapshot or an analysis page (an <img> source). */
+  snapshotPngUrl: (name: string, version?: string | null) =>
+    `${API_BASE}/snapshots/${encodeURIComponent(name)}/png${version ? `?v=${encodeURIComponent(version)}` : ''}`,
+  renderAnalysisPage: (name: string) =>
+    getJson<SavedPng>(`/snapshots/${encodeURIComponent(name)}/render`, { method: 'POST' }),
   saveSnapshotPng: (name: string, png: Blob) =>
     getJson<SavedPng>(`/snapshots/${encodeURIComponent(name)}/png`, {
       method: 'PUT',

@@ -3,6 +3,11 @@
 GET /snapshots                 specs in ``data/snapshots/`` (gitignored), newest first
 GET /snapshots/{name}          one spec, each item's location resolved from its record
 PUT /snapshots/{name}/png      save the dashboard's export next to the spec
+GET /snapshots/{name}/png      the saved PNG of a map snapshot or an analysis page
+POST /snapshots/{name}/render  render an analysis page (``<name>.page.json``) to its PNG
+
+Analysis pages (``app.reports.analysis_page``) are the sheets with no map: a watch-item
+scorecard and CBP charts. They are listed beside the map snapshots with ``kind`` "analysis".
 
 A spec is analytic text written for the owner (an initial look, not finished intelligence).
 Locations come from the stored records at the source's precision, so a snapshot never places
@@ -20,6 +25,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from geoalchemy2 import Geometry
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import cast, func, null, select
@@ -28,6 +34,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.models import Event, EventCluster, Seizure, Source
 from app.db.session import get_session
+from app.reports import analysis_page
 
 router = APIRouter(prefix="/snapshots", tags=["snapshots"])
 DB = Annotated[Session, Depends(get_session)]
@@ -136,6 +143,7 @@ class Snapshot(BaseModel):
 class SnapshotSummary(BaseModel):
     name: str
     title: str
+    kind: Literal["map", "analysis"] = "map"
     modified: dt.datetime
     png_saved_at: dt.datetime | None
 
@@ -284,12 +292,62 @@ def list_snapshots() -> list[SnapshotSummary]:
         out.append(
             SnapshotSummary(name=path.stem, title=title, modified=modified, png_saved_at=saved)
         )
+    for path in sorted(root.glob(f"*{analysis_page.SUFFIX}")) if root.is_dir() else []:
+        name = path.name.removesuffix(analysis_page.SUFFIX)
+        if not NAME.match(name):
+            continue
+        try:
+            title = analysis_page.AnalysisSpec.model_validate_json(
+                path.read_text(encoding="utf-8")
+            ).title
+        except ValidationError:
+            title = f"{path.name} (invalid analysis page)"
+        out.append(
+            SnapshotSummary(
+                name=name,
+                title=title,
+                kind="analysis",
+                modified=dt.datetime.fromtimestamp(path.stat().st_mtime, dt.UTC),
+                png_saved_at=_mtime(snapshots_dir() / f"{name}.png"),
+            )
+        )
     return sorted(out, key=lambda s: s.modified, reverse=True)
 
 
 @router.get("/{name}", response_model=Snapshot)
 def get_snapshot(name: str, session: DB) -> Snapshot:
     return resolve(session, name, load_spec(name))
+
+
+@router.get("/{name}/png", response_class=FileResponse)
+def get_png(name: str) -> FileResponse:
+    path = snapshots_dir() / f"{_check_name(name)}.png"
+    if not path.is_file():
+        raise HTTPException(404, f"no {path.name} in data/snapshots/")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+def _relative(path: Path) -> str:
+    root = get_settings().repo_root
+    return str(path.relative_to(root) if path.is_relative_to(root) else path)
+
+
+@router.post("/{name}/render", response_model=SavedPng)
+def render_analysis(name: str, session: DB) -> SavedPng:
+    """Render an analysis page from its spec and current data, saving the PNG."""
+    spec_file = analysis_page.spec_path(_check_name(name))
+    if not spec_file.is_file():
+        raise HTTPException(404, f"no analysis page {spec_file.name} in data/snapshots/")
+    try:
+        spec = analysis_page.load(name)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise HTTPException(422, f"{spec_file.name} is not a valid analysis page: {exc}") from exc
+    png = analysis_page.render(session, spec)
+    path = snapshots_dir() / f"{name}.png"
+    tmp = path.with_suffix(".png.part")
+    tmp.write_bytes(png)
+    tmp.replace(path)
+    return SavedPng(path=_relative(path), bytes=len(png))
 
 
 @router.put("/{name}/png", response_model=SavedPng)

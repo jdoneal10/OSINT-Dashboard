@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Snapshot, SnapshotSummary } from '../api/types'
@@ -40,14 +40,16 @@ const snapshot: Snapshot = {
 } // prettier-ignore
 
 const list: SnapshotSummary[] = [
-  { name: 'synthetic', title: 'Synthetic snapshot', modified: '2026-12-02T20:00:00Z', png_saved_at: null },
+  { name: 'synthetic', title: 'Synthetic snapshot', kind: 'map', modified: '2026-12-02T20:00:00Z', png_saved_at: null },
+  { name: 'synthetic-p2', title: 'Synthetic analysis page', kind: 'analysis', modified: '2026-12-02T21:00:00Z', png_saved_at: '2026-12-02T21:05:00Z' },
 ] // prettier-ignore
 
 function renderAt(path: string) {
-  mockApi({
+  const fetchMock = mockApi({
     '/health': { status: 'ok', version: '0', db: 'ok', postgis_version: '3.5', worker_last_heartbeat: null },
     '/llm/usage': { month: '2026-12-01', spent_usd: 1, cap_usd: 75, pause_threshold_usd: 60, paused: false, calls: 1, failed_calls: 0, quarantined: 0, by_stage: [] },
     '/reference/aoi': { type: 'FeatureCollection', features: [] },
+    '/snapshots/synthetic-p2/render': { path: 'data/snapshots/synthetic-p2.png', bytes: 2048 },
     '/snapshots/synthetic': snapshot,
     '/snapshots': list,
   }) // prettier-ignore
@@ -58,6 +60,7 @@ function renderAt(path: string) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return { fetchMock }
 }
 
 describe('map snapshots', () => {
@@ -73,6 +76,28 @@ describe('map snapshots', () => {
       '/snapshots/synthetic',
     )
     expect(screen.getByText(/not exported/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Synthetic analysis page' })).toHaveAttribute(
+      'href',
+      '/snapshots/page/synthetic-p2',
+    )
+    expect(screen.getByRole('link', { name: 'PNG 2026-12-02 21:05' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/api/snapshots/synthetic-p2/png'),
+    )
+  })
+
+  it('shows an analysis page and renders it again on request', async () => {
+    const { fetchMock } = renderAt('/snapshots/page/synthetic-p2')
+    expect(await screen.findByRole('img', { name: 'Synthetic analysis page' })).toHaveAttribute(
+      'src',
+      expect.stringContaining('/api/snapshots/synthetic-p2/png'),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Render again from current data' }))
+    expect(
+      await screen.findByText(/Saved data\/snapshots\/synthetic-p2\.png \(2 KB\)/),
+    ).toBeInTheDocument()
+    const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/synthetic-p2/render'))
+    expect(call?.[1]?.method).toBe('POST')
   })
 
   it('shows the records with their precision and ACLED attribution', async () => {

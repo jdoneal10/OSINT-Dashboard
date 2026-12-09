@@ -1,6 +1,7 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
 import AppShell from './components/AppShell'
 import BorderPage from './pages/BorderPage'
+import AnalysisPage from './pages/AnalysisPage'
 import ClusterPage from './pages/ClusterPage'
 import DesignationsPage from './pages/DesignationsPage'
 import DocumentPage from './pages/DocumentPage'
@@ -39,6 +40,7 @@ export const routes: RouteObject[] = [
       { path: 'persons/:id', element: <PersonPage /> },
       { path: 'designations', element: <DesignationsPage /> },
       { path: 'snapshots', element: <SnapshotPage /> },
+      { path: 'snapshots/page/:name', element: <AnalysisPage /> },
       { path: 'snapshots/:name', element: <SnapshotPage /> },
       { path: 'labeling', element: <LabelingPage /> },
       { path: 'labeling/grid', element: <GridLabelingPage /> },

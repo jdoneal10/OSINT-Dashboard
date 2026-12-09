@@ -346,6 +346,14 @@ export const useSnapshot = (name: string) =>
     retry: false,
   })
 
+export function useRenderAnalysisPage(name: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.renderAnalysisPage(name),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['snapshots'] }),
+  })
+}
+
 export function useSaveSnapshotPng(name: string) {
   const client = useQueryClient()
   return useMutation({

@@ -823,6 +823,8 @@ export interface Snapshot {
 export interface SnapshotSummary {
   name: string
   title: string
+  /** "map": a map snapshot spec; "analysis": a page with no map (scorecard and charts). */
+  kind: 'map' | 'analysis'
   modified: string
   png_saved_at: string | null
 }
