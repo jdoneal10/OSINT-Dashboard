@@ -1,6 +1,6 @@
 # ADR 0019: Phase 4 sources — trade data, customs bulletins and firearms trace figures
 
-- **Status:** Part 2 (UN Comtrade) accepted by the owner on 2026-12-07 ("Accept, build it"); the owner stored the key the same day. Part 4 (ATF) taken up by the owner on 2026-12-09 ("Start with ATF"), with amendment 1 recording what the report holds. Parts 3 and 5 remain proposed. Part 1, the watchlist, is built.
+- **Status:** Part 2 (UN Comtrade) accepted by the owner on 2026-12-07 ("Accept, build it"); the owner stored the key the same day. Part 4 (ATF) taken up by the owner on 2026-12-09 ("Start with ATF"), with amendment 1 recording what the report holds. Part 3 (ANAM) accepted by the owner on 2026-12-09 ("Register + backfill"), with amendment 1. Part 5 remains proposed. Part 1, the watchlist, is built.
 - **Relates to:**
   - PLAN.md Phase 4 and decisions 21 (TCO-side route indicators) and 23 (goods TCOs procure);
   - ADR 0008 (hard rules; outbound allowlist);
@@ -53,6 +53,24 @@ IR 4 asks which precursor chemicals enter Mexico, through which ports and from w
 - **Terms:** gob.mx allows personal, non-commercial use, the same basis as the SEMAR, Guardia Nacional, Defensa and SSPC feeds (ADR 0010). gob.mx's robots.txt has no `*` group.
 - **Open:** `gob.mx/anam/es/archivo/prensa` returned 404 on 2026-12-07, so the right listing (gob.mx or ANAM's own site) is still to find. If ANAM's own site, its terms and robots.txt are checked first.
 - **Then:** a `feeds.yaml` entry (reliability B, like the other agencies), extracted by the normal pipeline.
+
+**Amendment 1 (2026-12-09, owner: "Register + backfill"):** the listing was found, and the feed is registered.
+- **Site:** www.anam.gob.mx, ANAM's own WordPress site; `gob.mx/anam` returns 404.
+- **Terms and access:**
+  - Its footer links the gob.mx terms, so it gets the same personal, non-commercial handling as the other agency feeds.
+  - robots.txt disallows only `/wp-admin/`.
+  - The RSS feed is empty, because releases are pages rather than posts.
+- **Listings:**
+  - Releases are listed one page per year (`/comunicados-de-prensa-2026/`; 2025's slug is `/comunicados-prensa-2025/`), from 2022 on. 2026 has 139 releases, about 10–15 a month.
+  - The feed starts at the home page, follows the yearly pages it links, and reads the newest two, so late-December releases are not lost when a new year's page appears.
+  - `make ingest SOURCE=news FEED=anam ALL=1` reads every year once, as a backfill.
+- **Content:** customs seizures at named ports, airports and crossings, often with the origin country and the substance. One example is suspected pseudoephedrine sulfate from the United States at AIFA (release 119/2026, 5 November 2026). The rest (counterfeit goods, customs administration) is dropped by the relevance filter.
+- **Joint releases:** most are joint with SEMAR, GN, SSPC or FGR. Identical copies are removed as duplicates before corroboration. A reworded copy from a second agency counts as a second source, because each agency attests to the seizure.
+- **Rule 4:** releases describe ANAM's inspection methods (risk analysis, sampling). Extraction records the seizure, the place and the origin, not how customs found it.
+- **Backfill (2026-12-09):** 348 releases stored: 71 from 2022, 72 from 2023, 43 from 2024, 23 from 2025 and 139 from 2026.
+  - This is nearly all the site holds. Its public WordPress pages index lists 357 release pages among its 1,138 pages.
+  - ANAM's own numbering runs higher (up to 519 in 2022), so many releases were never posted there.
+  - The thin 2024–2025 years are therefore a gap in the source, not in collection. Port-level trends from ANAM alone should start in 2026, or lean on SEMAR and FGR reporting for the earlier years.
 
 ### 4. ATF firearms trace figures for Mexico (owner download)
 - **What:** ATF's yearly trace report for firearms recovered in Mexico and traced. It gives counts by source category and firearm type (amendment 1 below; the newest edition has no source state or time-to-crime for Mexico).

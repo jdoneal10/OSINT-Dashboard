@@ -13,6 +13,12 @@ A personal, unclassified OSINT workspace that collects, geolocates, and analyzes
 
 **Audience:** the owner, for personal use. Code and UI stay presentable to a professional audience.
 
+**End state (owner, 2026-12-09; decision 24):**
+1. **Main goal:** advanced, critical analysis that answers the IRs, with expert-level recommendations for the owner to weigh.
+2. **After that:** automated executive-level visuals that present that analysis.
+
+Panels serve these goals; they are not goals in themselves. A new source does not need a panel of its own, and views will be consolidated as the analysis matures.
+
 ## Status (2026-12-07)
 
 **Where we are.** Phases 0–2 are complete (the Phase 2 extraction gate passed on 2026-11-19 at 88.1% strict precision). **Phase 3 passed its gate with caveats on 2026-11-29** (owner decision; PR #5). **Phase 3b closed on 2026-12-07** (owner decision; news precision 57/57, see below). Phase 4 is next. The Phase 3 gate:
@@ -296,3 +302,4 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 | 21 | Phase 4 route-shift work uses TCO-side indicators only: share of flow per corridor node and port (CBP, deduplicated seizures), reported smuggling methods, TCO action against security forces as threat activity, and displacement pairs. Checkpoints and other law-enforcement or military infrastructure, and their changes, are not tracked (hard rule 4); the reasons for a shift stay the owner's analysis | 2026-12-04 |
 | 22 | Phase 3b closed: news precision check 57/57 news-derived drone records strict-correct (100%, 95% CI 93.7–100%); PIRs 3 and 5 recorded as collection gaps; Phase 4 starts | 2026-12-07 |
 | 23 | Phase 4 watchlist adds goods TCOs procure, tied to existing IRs: drone components (IR 8), crypto-mining hardware (IR 9) and southbound firearms and ammunition (IR 5, with ATF trace figures). Framed by IR, not by U.S. export-control status, since most of these goods ship uncontrolled; trade data shows market size, not diversion. TCO cyber activity is not added (no IR) | 2026-12-07 |
+| 24 | The dashboard's end state is analysis that answers the IRs, with expert-level recommendations (the owner decides). Automated executive-level visuals of that analysis come next. New sources feed the analysis; they do not each need a panel, and views will be consolidated as needed | 2026-12-09 |

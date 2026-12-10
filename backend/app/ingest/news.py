@@ -93,6 +93,9 @@ _NEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
 _XML = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
 # Some feeds put only a teaser in content:encoded; below this, fetch the article page instead.
 MIN_FEED_TEXT_CHARS = 800
+# Yearly listings read on a normal run: the newest two, so releases from late December are
+# still picked up after a new year's page appears.
+RECENT_YEARS = 2
 
 
 @dataclass
@@ -270,6 +273,68 @@ def parse_listing(
     return list(seen.values())
 
 
+def yearly_listings(content: bytes, base_url: str, index_pattern: str) -> dict[int, str]:
+    """Year -> listing URL for same-host links whose path matches ``index_pattern``."""
+    pattern = re.compile(index_pattern)
+    host = urlsplit(base_url).netloc.lower()
+    out: dict[int, str] = {}
+    for a in lxml_html.fromstring(content).iter("a"):
+        href = a.get("href")
+        if not href:
+            continue
+        parts = urlsplit(urljoin(base_url, href))
+        m = pattern.search(parts.path)
+        if parts.netloc.lower() == host and m:
+            out.setdefault(
+                int(m.group(1)), urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+            )
+    return out
+
+
+def _fetch_listing(
+    feed: Feed, client: PoliteClient, run: RunContext, url: str, name: str
+) -> tuple[bytes, list[Entry]]:
+    resp = client.get(url)
+    resp.raise_for_status()
+    run.raw_paths.append(str(write_raw(feed.slug, run.id, name, resp.content).path))
+    entries = parse_listing(
+        resp.content,
+        url,
+        feed.link_pattern or "",
+        link_query=feed.link_query,
+        encoding=_declared_charset(resp.headers.get("content-type", "")),
+    )
+    return resp.content, entries
+
+
+def _discover_yearly(
+    feed: Feed, client: PoliteClient, run: RunContext, *, all_years: bool
+) -> list[Entry]:
+    """Listings split by year: find the yearly pages from the index page and the newest
+    listing (each year's page links the others), then read the newest ``RECENT_YEARS`` of
+    them, or every year for a backfill. Newest year first."""
+    index = client.get(str(feed.url))
+    index.raise_for_status()
+    run.raw_paths.append(str(write_raw(feed.slug, run.id, "index.html", index.content).path))
+    pattern = feed.index_pattern or ""
+    years = yearly_listings(index.content, str(feed.url), pattern)
+    if not years:
+        raise RuntimeError(f"{feed.slug}: no yearly listing linked from {feed.url}")
+    newest = max(years)
+    content, entries = _fetch_listing(feed, client, run, years[newest], f"listing-{newest}.html")
+    years = {**yearly_listings(content, years[newest], pattern), **years}
+    wanted = sorted(years, reverse=True)
+    if not all_years:
+        wanted = wanted[:RECENT_YEARS]
+    for year in wanted[1:]:
+        entries += _fetch_listing(feed, client, run, years[year], f"listing-{year}.html")[1]
+    run.params["listings"] = {str(y): years[y] for y in wanted}
+    seen: dict[str, Entry] = {}
+    for entry in entries:
+        seen.setdefault(entry.url, entry)
+    return list(seen.values())
+
+
 def _declared_charset(content_type: str) -> str | None:
     m = re.search(r"charset=([\w-]+)", content_type, re.I)
     return m.group(1) if m else None
@@ -361,13 +426,20 @@ def gdelt_params(domain: str, start: dt.datetime, end: dt.datetime) -> dict[str,
 
 
 def discover(
-    feed: Feed, client: PoliteClient, gdelt_client: PoliteClient, run: RunContext
+    feed: Feed,
+    client: PoliteClient,
+    gdelt_client: PoliteClient,
+    run: RunContext,
+    *,
+    all_years: bool = False,
 ) -> list[Entry]:
     if feed.discovery == "rss":
         resp = client.get(str(feed.url))
         resp.raise_for_status()
         run.raw_paths.append(str(write_raw(feed.slug, run.id, "feed.xml", resp.content).path))
         return parse_rss(resp.content)
+    if feed.discovery == "listing" and feed.index_pattern:
+        return _discover_yearly(feed, client, run, all_years=all_years)
     if feed.discovery == "listing":
         resp = client.get(str(feed.url))
         resp.raise_for_status()
@@ -515,11 +587,20 @@ def _discover_sitemap(feed: Feed, client: PoliteClient, run: RunContext) -> list
 
 
 def ingest_feed(
-    feed: Feed, client: PoliteClient, gdelt_client: PoliteClient | None = None
+    feed: Feed,
+    client: PoliteClient,
+    gdelt_client: PoliteClient | None = None,
+    *,
+    all_years: bool = False,
 ) -> RunContext:
+    """One feed run. ``all_years`` (a backfill of a yearly listing) reads every year's page
+    and lifts the per-run entry cap."""
     gdelt_client = gdelt_client or client
-    with ingest_run(f"news-{feed.slug}", source_slug=feed.slug, params={"feed": feed.slug}) as run:
-        entries = discover(feed, client, gdelt_client, run)[:MAX_ENTRIES_PER_RUN]
+    params = {"feed": feed.slug, **({"all_years": True} if all_years else {})}
+    with ingest_run(f"news-{feed.slug}", source_slug=feed.slug, params=params) as run:
+        entries = discover(feed, client, gdelt_client, run, all_years=all_years)
+        if not all_years:
+            entries = entries[:MAX_ENTRIES_PER_RUN]
         run.params["discovered"] = len(entries)
         with session_factory()() as session:
             sid = source_id(session, feed.slug)
@@ -551,7 +632,15 @@ def ingest_feed(
     return run
 
 
-def run_news(slugs: list[str] | None = None, client: PoliteClient | None = None) -> int:
+def run_news(
+    slugs: list[str] | None = None,
+    client: PoliteClient | None = None,
+    *,
+    all_years: bool = False,
+) -> int:
+    """``all_years`` backfills feeds with yearly listings; it needs named feeds."""
+    if all_years and not slugs:
+        raise ValueError("a backfill of every year needs FEED=<slug>")
     feeds = [f for f in feed_registry.active() if not slugs or f.slug in slugs]
     if slugs and len(feeds) != len(set(slugs)):
         known = {f.slug for f in feed_registry.load_feeds()}
@@ -574,7 +663,7 @@ def run_news(slugs: list[str] | None = None, client: PoliteClient | None = None)
     try:
         for feed in feeds:
             try:
-                ingest_feed(feed, client, gdelt_client)
+                ingest_feed(feed, client, gdelt_client, all_years=all_years)
             except Exception:
                 failures += 1
                 log.exception("feed %s failed (recorded in ingest_runs)", feed.slug)

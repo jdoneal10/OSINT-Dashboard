@@ -55,7 +55,7 @@ def _acled(args: argparse.Namespace) -> int:
 
 
 def _news(args: argparse.Namespace) -> int:
-    return news.run_news(args.feed or None)
+    return news.run_news(args.feed or None, all_years=args.all)
 
 
 def _search(args: argparse.Namespace) -> int:
@@ -138,7 +138,11 @@ def main(argv: list[str] | None = None) -> int:
         type=dt.date.fromisoformat,
         help="override (cbp, sesnsp, acled-weekly --file)",
     )
-    parser.add_argument("--all", action="store_true", help="every allowed file series (cbp)")
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="every allowed file series (cbp); every yearly listing (news FEED=...)",
+    )
     parser.add_argument("--deleted", action="store_true", help="deleted-events pull (acled)")
     parser.add_argument("--feed", action="append", help="news feed slug (repeatable)")
     parser.add_argument("--provider", choices=["gdelt", "marginalia"], help="search provider")
