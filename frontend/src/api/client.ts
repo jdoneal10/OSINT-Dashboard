@@ -22,6 +22,7 @@ import type {
   EventPoints,
   EventTypeCount,
   EventsMeta,
+  FirearmTraces,
   Health,
   LLMUsage,
   LabelInput,
@@ -133,6 +134,7 @@ export const api = {
   roleTotals: (role: string, params: Record<string, unknown>, init?: RequestInit) =>
     getJson<RoleTotals>(`/precursors/roles/${encodeURIComponent(role)}${toQuery(params)}`, init),
   routeFamilies: (init?: RequestInit) => getJson<RouteFamily[]>('/routes/families', init),
+  firearmTraces: (init?: RequestInit) => getJson<FirearmTraces>('/firearms/traces', init),
   routeIndicator: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<RouteIndicator>(`/routes/indicators${toQuery(params)}`, init),
   infrastructureCategories: (init?: RequestInit) =>

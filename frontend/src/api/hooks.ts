@@ -423,3 +423,10 @@ export const useRouteIndicator = (params: Record<string, unknown>, enabled: bool
     enabled,
     placeholderData: keepPreviousData,
   })
+
+export const useFirearmTraces = () =>
+  useQuery({
+    queryKey: ['firearms', 'traces'],
+    queryFn: ({ signal }) => api.firearmTraces({ signal }),
+    staleTime: 10 * 60 * 1000,
+  })

@@ -4,6 +4,7 @@ import { useRouteFamilies, useRouteIndicator } from '../api/hooks'
 import type { RouteIndicator } from '../api/types'
 import Chart, { type ChartOption } from '../components/charts/Chart'
 import Panel from '../components/news/Panel'
+import SouthboundFirearms from '../components/routes/SouthboundFirearms'
 import { pct, points } from '../lib/trade'
 
 const INPUT =
@@ -156,10 +157,11 @@ export default function RoutesPage() {
           <p className="text-ink-500 max-w-4xl text-xs">
             Each node&apos;s share of a TCO-side flow by month (PLAN.md decision 21): CBP seizures
             and encounters by field office or sector, armed-group attacks on state forces by state,
-            and news-reported seizures and smuggling methods. Shares, not counts, because counts
-            track enforcement effort and media attention. Change points are statistical cues; why a
-            share moved is the analyst&apos;s call. No security-force positions, checkpoints or
-            patrols are tracked (hard rule 4).
+            and news-reported seizures and smuggling methods. Below them, the southbound flow:
+            firearms recovered in Mexico and traced by ATF. Shares, not counts, because counts track
+            enforcement effort and media attention. Change points are statistical cues; why a share
+            moved is the analyst&apos;s call. No security-force positions, checkpoints or patrols
+            are tracked (hard rule 4).
           </p>
         </header>
 
@@ -313,6 +315,8 @@ export default function RoutesPage() {
             </ul>
           </Panel>
         )}
+
+        <SouthboundFirearms />
       </div>
     </div>
   )

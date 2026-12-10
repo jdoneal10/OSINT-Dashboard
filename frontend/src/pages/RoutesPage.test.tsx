@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import type { RouteFamily, RouteIndicator } from '../api/types'
+import type { FirearmTraces, RouteFamily, RouteIndicator } from '../api/types'
 import { routes } from '../router'
 import { mockApi } from '../test/fetchMock'
 
@@ -36,12 +36,33 @@ const methods: RouteIndicator = {
   notices: ['News-reported drug and precursor seizures.', '8 of 20 drug and precursor seizures in Mexico since 2026-11-01 (40%) state a conveyance; the shares cover only those.'],
 } // prettier-ignore
 
-function renderAt(path: string, indicator: RouteIndicator) {
+const traces: FirearmTraces = {
+  title: 'Firearms Trace Data: Mexico - 2020-2025', as_of: '2027-03-30',
+  url: 'https://www.atf.gov/firearms/report/firearms-trace-data/firearms-trace-data-mexico-2020-2025',
+  editions: ['2027-03-30', '2026-03-27'], years: [2024, 2025], totals: [26759, 32150],
+  us_sourced_share: [0.7, 0.71],
+  source: [
+    { category: 'us_manufactured', label: 'Manufactured in the United States', values: [13349, 16410] },
+    { category: 'us_imported', label: 'Imported into the United States', values: [5369, 6411] },
+    { category: 'non_us_manufacturer', label: 'Non-U.S. Manufacturer', values: [4028, 4330] },
+    { category: 'undetermined_origin', label: 'Undetermined Country of Origin', values: [4013, 4999] },
+  ],
+  types: [
+    { category: 'pistol', label: 'Pistols', values: [13095, 14950] },
+    { category: 'rifle', label: 'Rifles', values: [9941, 12669] },
+  ],
+  previous: { as_of: '2026-03-27', totals: { '2024': 26759, '2025': 32144 } },
+  caveats: ['ATF: firearms selected for tracing are not a random sample.'],
+  attribution: 'Source: ATF, Firearms Trace Data: Mexico - 2020-2025 (as of 30 March 2027).',
+} // prettier-ignore
+
+function renderAt(path: string, indicator: RouteIndicator, firearms?: FirearmTraces) {
   const fetchMock = mockApi({
     '/health': { status: 'ok', version: '0', db: 'ok', postgis_version: '3.5', worker_last_heartbeat: null },
     '/llm/usage': { month: '2026-12-01', spent_usd: 1, cap_usd: 75, pause_threshold_usd: 60, paused: false, calls: 1, failed_calls: 0, quarantined: 0, by_stage: [] },
     '/routes/families': families,
     '/routes/indicators': indicator,
+    ...(firearms ? { '/firearms/traces': firearms } : {}),
   }) // prettier-ignore
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -85,5 +106,25 @@ describe('Route view', () => {
     expect(screen.getByText(/too short for change points/)).toBeInTheDocument()
     expect(screen.getByLabelText('Group')).toHaveValue('MX-SON')
     expect(screen.queryByLabelText('Share of')).not.toBeInTheDocument()
+  })
+
+  it('shows southbound firearms traces with shares and revisions', async () => {
+    renderAt('/routes', cbp, traces)
+    expect(await screen.findByText('Southbound firearms (IR 5)')).toBeInTheDocument()
+    expect(await screen.findByText('32,150')).toBeInTheDocument()
+    expect(screen.getByText('71.0%')).toBeInTheDocument() // U.S.-sourced share, 2025
+    expect(screen.getByText('39.4%')).toBeInTheDocument() // rifles, 12,669 of 32,150
+    expect(screen.getByText('Revised since 27 Mar 2026')).toBeInTheDocument()
+    expect(screen.getByText('+6')).toBeInTheDocument()
+    expect(screen.getByText('unchanged')).toBeInTheDocument()
+    expect(screen.getByText(/not a random sample/)).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: 'Traced firearms by source, share by year' }),
+    ).toBeInTheDocument()
+  })
+
+  it('says how to load ATF data when no edition is imported', async () => {
+    renderAt('/routes', cbp)
+    expect(await screen.findByText(/No ATF trace edition is loaded/)).toBeInTheDocument()
   })
 })

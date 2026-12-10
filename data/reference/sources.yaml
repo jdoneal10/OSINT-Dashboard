@@ -105,6 +105,26 @@ sources:
         url: https://www.gob.mx/sesnsp/acciones-y-programas/datos-abiertos-de-incidencia-delictiva
         accessed: 2026-11-11
 
+  - slug: atf
+    name: ATF — Firearms Trace Data, Mexico
+    source_type: dataset
+    # B: official published aggregates from the Firearms Tracing System. Traced firearms are
+    # not a random sample of crime guns, counts depend on how many recoveries Mexican
+    # authorities submit, and each edition revises earlier years, so not A.
+    reliability: B
+    homepage_url: https://www.atf.gov/resource-center/data-statistics/firearms-trace-data-reports
+    redistribution_allowed: true
+    license_notes: >-
+      U.S. government work, published for the public. atf.gov refuses automated fetches
+      (HTTP 403), so the owner saves the report page and it is imported locally. Only the
+      source-category and firearm-type tables are stored; the trace-outcome table is not
+      (hard rule 4; ADR 0019 part 4, amendment 1).
+    sources:
+      - title: "Firearms Trace Data: Mexico - 2020-2025"
+        publisher: Bureau of Alcohol, Tobacco, Firearms and Explosives (ATF)
+        url: https://www.atf.gov/firearms/report/firearms-trace-data/firearms-trace-data-mexico-2020-2025
+        accessed: 2026-12-09
+
   - slug: acled-weekly
     name: ACLED weekly aggregates (Latin America and the Caribbean)
     source_type: dataset

@@ -1261,6 +1261,43 @@ class CrimeIncidence(TimestampMixin, Base):
     value: Mapped[int] = mapped_column(Integer)
 
 
+FIREARM_TRACE_TABLES = ("source", "type")
+
+
+class FirearmTrace(TimestampMixin, Base):
+    """ATF's published trace counts for firearms recovered in a country, by calendar year of
+    recovery (ADR 0019 part 4). Later editions revise earlier years, so every edition is kept
+    under its ``as_of`` date and never overwritten. Only the source-category and firearm-type
+    tables are stored; the trace-outcome table is not (hard rule 4)."""
+
+    __tablename__ = "firearm_traces"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_id",
+            "recovery_country",
+            "table_name",
+            "category",
+            "year",
+            "as_of",
+            name="uq_firearm_traces_edition",
+        ),
+        CheckConstraint("table_name IN ('source','type')", "table_name"),
+        CheckConstraint("traces >= 0", "traces"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    source_url: Mapped[str | None] = mapped_column(Text)
+    retrieved_at: Mapped[dt.datetime]
+    as_of: Mapped[dt.date] = mapped_column(Date)  # the edition's Firearms Tracing System query
+    report_title: Mapped[str] = mapped_column(String(200))
+    recovery_country: Mapped[str] = mapped_column(String(2))  # ISO 3166-1 alpha-2
+    table_name: Mapped[str] = mapped_column(String(8))
+    category: Mapped[str] = mapped_column(String(32))  # e.g. us_manufactured, rifle, total
+    year: Mapped[int] = mapped_column(Integer)
+    traces: Mapped[int] = mapped_column(Integer)
+
+
 LABEL_VERDICTS = ("correct", "incorrect", "partial")
 
 

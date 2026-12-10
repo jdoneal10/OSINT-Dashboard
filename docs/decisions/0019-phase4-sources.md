@@ -1,6 +1,6 @@
 # ADR 0019: Phase 4 sources — trade data, customs bulletins and firearms trace figures
 
-- **Status:** Part 2 (UN Comtrade) accepted by the owner on 2026-12-07 ("Accept, build it"); the owner stored the key the same day. Parts 3–5 remain proposed. Part 1, the watchlist, is built.
+- **Status:** Part 2 (UN Comtrade) accepted by the owner on 2026-12-07 ("Accept, build it"); the owner stored the key the same day. Part 4 (ATF) taken up by the owner on 2026-12-09 ("Start with ATF"), with amendment 1 recording what the report holds. Parts 3 and 5 remain proposed. Part 1, the watchlist, is built.
 - **Relates to:**
   - PLAN.md Phase 4 and decisions 21 (TCO-side route indicators) and 23 (goods TCOs procure);
   - ADR 0008 (hard rules; outbound allowlist);
@@ -55,10 +55,36 @@ IR 4 asks which precursor chemicals enter Mexico, through which ports and from w
 - **Then:** a `feeds.yaml` entry (reliability B, like the other agencies), extracted by the normal pipeline.
 
 ### 4. ATF firearms trace figures for Mexico (owner download)
-- **What:** ATF's yearly trace report for firearms recovered in Mexico and traced. It gives counts by U.S. source state, firearm type and time-to-crime.
+- **What:** ATF's yearly trace report for firearms recovered in Mexico and traced. It gives counts by source category and firearm type (amendment 1 below; the newest edition has no source state or time-to-crime for Mexico).
 - **Access:** atf.gov refused automated fetches (HTTP 403, including robots.txt). As with SESNSP, the owner downloads the report, and `make ingest SOURCE=atf FILE=path` imports the aggregates. The importer is built when the first file arrives.
 - **Rule 4:** only the published aggregates about recovered firearms are stored: where the guns came from and what they were. Nothing about ATF or partner operations, cases or positions.
 - **Use:** a yearly southbound series beside the drug routes, plus prosecutions (IR 6) and seized firearms counted once (ADR 0017).
+
+**Amendment 1 (2026-12-09, owner: "Start with ATF"):** the newest report, read in the app's browser on 2026-12-09, corrects what part 4 assumed.
+- **Report:** "Firearms Trace Data: Mexico – 2020–2025".
+  - It is an HTML page, not a PDF or a spreadsheet: atf.gov/firearms/report/firearms-trace-data/firearms-trace-data-mexico-2020-2025.
+  - It queries the Firearms Tracing System as of 27 March 2026; the page was last updated 25 August 2026.
+  - It holds three tables by calendar year of recovery.
+- **The three tables:**
+  1. Firearms recovered in Mexico and traced, by source: manufactured in the U.S., imported into the U.S., non-U.S. manufacturer, undetermined origin. For example, 21,117 traced in 2020 and 32,144 in 2025; the U.S.-sourced share was 67.4% in 2020 and 71.0% in 2025.
+  2. U.S.-sourced firearms by trace outcome: traced to a retail purchaser, traced to a foreign country, unable to determine a purchaser.
+  3. Firearm types: pistols, revolvers, rifles, shotguns, other. Rifles rose from 30.4% of traces in 2020 to 39.4% in 2025.
+- **What the report does not have:** no U.S. source state and no time-to-crime for Mexico recoveries. Those figures exist only in the U.S. state reports, which cover recoveries inside the United States and are out of scope.
+- **Stored:** tables 1 and 3 only.
+- **Not stored (rule 4):** table 2. It measures how well ATF's tracing identifies purchasers, which is an enforcement capability, not the flow of guns.
+- **Revisions:** ATF files each recovery under its year of recovery, so later editions revise earlier years.
+  - Each edition is kept as a snapshot keyed by its "as of" date and is never overwritten (the CBP rule).
+  - Charts use the newest edition.
+- **Caveats shown in the UI:**
+  - The report's own disclaimer: traced firearms are not a random sample of crime guns.
+  - Counts depend on how many recoveries Mexican authorities submit for tracing, so the series shows shares (U.S.-sourced share, type mix) rather than reading raw counts as volume.
+- **File:** the owner saves the page as HTML in `data/raw/atf/manual/`. The importer parses the tables by their captions and fails a fixture test if ATF changes the layout.
+
+**Built 2026-12-09:**
+- **Code:** `app/ingest/atf.py`, run with `make ingest SOURCE=atf FILE=path`, storing into table `firearm_traces` (migration 0031).
+- **Checks:** the importer verifies every subtotal and total, and that both tables give the same yearly total; any mismatch stores nothing.
+- **First import:** the 2020–2025 edition (as of 27 March 2026), 66 rows.
+- **Shown:** `GET /firearms/traces` feeds a Southbound firearms (IR 5) panel on the route view.
 
 ### 5. Mexico's trade by 8-digit tariff fraction (candidate)
 - **Why:** Mexico's 8-digit TIGIE fractions are finer than HS6, which may narrow some basket codes.

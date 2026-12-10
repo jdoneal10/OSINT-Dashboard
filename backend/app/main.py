@@ -21,6 +21,7 @@ from app.api import (
     designations,
     documents,
     events,
+    firearms,
     grid_labels,
     health,
     labels,
@@ -89,6 +90,7 @@ def create_app() -> FastAPI:
         snapshots,
         route_indicators,
         precursors,
+        firearms,
     ):
         app.include_router(module.router)
     return app

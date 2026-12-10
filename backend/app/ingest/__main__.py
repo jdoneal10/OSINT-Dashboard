@@ -10,6 +10,7 @@ make ingest SOURCE=dataminr                 # First Alert digests in data/raw/da
 make ingest SOURCE=dataminr FILE=...        # one digest .txt from elsewhere (left in place)
 make ingest SOURCE=pixtoday FILE=...        # a PiX events export (owner download; ADR 0010)
 make ingest SOURCE=infrastructure FILE=...  # PiX infrastructure export (owner download; ADR 0018)
+make ingest SOURCE=atf FILE=...            # ATF Mexico trace report page (owner save; ADR 0019)
 make ingest SOURCE=search PROVIDER=gdelt    # topic search (or marginalia; ADR 0010 amdt 5)
 """
 
@@ -26,6 +27,7 @@ from app.core.logging import configure_logging
 from app.ingest import (
     acled,
     acled_weekly,
+    atf,
     cbp,
     comtrade,
     dataminr,
@@ -88,6 +90,13 @@ def _pixtoday(args: argparse.Namespace) -> int:
     return pixtoday.run_file(Path(args.file))
 
 
+def _atf(args: argparse.Namespace) -> int:
+    if not args.file:
+        print("atf imports the owner's saved report page: pass FILE=... (atf.gov blocks fetching)")
+        return 2
+    return atf.run_file(Path(args.file))
+
+
 def _comtrade(args: argparse.Namespace) -> int:
     return comtrade.run_comtrade(args.since)
 
@@ -108,6 +117,7 @@ INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "pixtoday": _pixtoday,
     "infrastructure": _infrastructure,
     "comtrade": _comtrade,
+    "atf": _atf,
     "search": _search,
     "designations": lambda _args: designations.run_designations(),
     "sesnsp": _sesnsp,

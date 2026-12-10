@@ -1010,3 +1010,19 @@ export interface RouteIndicator {
   method: string
   notices: string[]
 }
+
+/** ATF trace counts for firearms recovered in Mexico, newest edition (ADR 0019 part 4). */
+export interface FirearmTraces {
+  title: string
+  as_of: string
+  url: string | null
+  editions: string[]
+  years: number[]
+  totals: number[]
+  us_sourced_share: number[]
+  source: { category: string; label: string; values: number[] }[]
+  types: { category: string; label: string; values: number[] }[]
+  previous: { as_of: string; totals: Record<string, number> } | null
+  caveats: string[]
+  attribution: string
+}
