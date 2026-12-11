@@ -40,7 +40,7 @@ from app.ingest.articles import (
 )
 from app.ingest.feeds import Feed
 from app.ingest.http import PoliteClient
-from app.ingest.publication import page_time
+from app.ingest.publication import page_time, stated_time
 from app.ingest.raw import write_raw
 from app.ingest.runs import (
     DeferredRun,
@@ -549,9 +549,12 @@ def store_entry(
                 raw_path = store_raw_html(feed.slug, run.id, entry.url, article.html)
                 text = article.text
                 title = title or article.title
-                published = published or article.published
-                if page_dates and published:
-                    page = article.html.decode("utf-8", errors="replace")
+                page = article.html.decode("utf-8", errors="replace")
+                if published is None:
+                    # The listing gave no time: the page's own metadata comes before the
+                    # text extractor's guess (Noroeste's 2026-12 pages read as the 1st).
+                    published = stated_time(page) or article.published
+                elif page_dates:
                     published = page_time(page, published)
     with session_factory()() as session, session.begin():
         result = upsert_document(

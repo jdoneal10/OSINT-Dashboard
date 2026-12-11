@@ -199,6 +199,31 @@ def test_listing_uses_link_pattern(seeded: Session) -> None:
     ]
 
 
+def test_an_undated_listing_takes_the_pages_stated_time(seeded: Session) -> None:
+    """Noroeste's redesigned pages: the text extractor read 2026-12-01 from a stray date; the
+    page's article:published_time is the publication time."""
+    page = (
+        (FIX / "article.html")
+        .read_bytes()
+        .replace(
+            b'<meta name="date" content="2026-11-09">',
+            b'<meta name="date" content="2026-12-01">'
+            b'<meta property="article:published_time" content="2026-12-11T04:57:45Z">',
+        )
+    )
+
+    class Stated(Site):
+        def handler(self, req: httpx.Request) -> httpx.Response:
+            host, path = req.url.host, req.url.path
+            if host == "list.example.org" and path not in ("/newsroom/all", "/robots.txt"):
+                return httpx.Response(200, content=page, headers={"content-type": "text/html"})
+            return super().handler(req)
+
+    _run(Stated(), "test-listing")
+    stamps = {d.published_at for d in _docs(seeded, "test-listing")}
+    assert stamps == {dt.datetime(2026, 12, 11, 4, 57, 45, tzinfo=dt.UTC)}
+
+
 def test_gdelt_filters_domain_and_tracks_watermark(seeded: Session) -> None:
     site = Site()
     _run(site, "test-gdelt")
