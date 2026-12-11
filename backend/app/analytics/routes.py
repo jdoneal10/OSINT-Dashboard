@@ -374,14 +374,18 @@ def changes_for(
     min_size: int = MIN_SEGMENT,
     min_shift: float = MIN_SHIFT,
 ) -> list[Change]:
-    values = [s if s is not None else 0.0 for s in share]
+    # Months with no data at all (share None) are left out, not read as a zero share: a gap
+    # in a snapshot is not a node losing its flow.
+    observed = [(m, s) for m, s in zip(months, share, strict=True) if s is not None]
+    when = [m for m, _ in observed]
+    values = [s for _, s in observed]
     starts = segments(values, min_size=min_size)
     bounds = [*starts, len(values)]
     found: list[Change] = []
     for k in range(1, len(starts)):
         before = values[bounds[k - 1] : bounds[k]]
         after = values[bounds[k] : bounds[k + 1]]
-        change = Change(node, months[bounds[k]], statistics.fmean(before), statistics.fmean(after))
+        change = Change(node, when[bounds[k]], statistics.fmean(before), statistics.fmean(after))
         if abs(change.delta) >= min_shift:
             found.append(change)
     return found

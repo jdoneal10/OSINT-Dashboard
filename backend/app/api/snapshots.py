@@ -327,6 +327,14 @@ def get_png(name: str) -> FileResponse:
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
+def _one_kind(name: str) -> None:
+    """A map snapshot and an analysis page share ``<name>.png``, so a name serves one kind."""
+    if (snapshots_dir() / f"{name}.json").is_file() and analysis_page.spec_path(name).is_file():
+        raise HTTPException(
+            409, f"{name}.json and {name}{analysis_page.SUFFIX} would share {name}.png; rename one"
+        )
+
+
 def _relative(path: Path) -> str:
     root = get_settings().repo_root
     return str(path.relative_to(root) if path.is_relative_to(root) else path)
@@ -336,6 +344,7 @@ def _relative(path: Path) -> str:
 def render_analysis(name: str, session: DB) -> SavedPng:
     """Render an analysis page from its spec and current data, saving the PNG."""
     spec_file = analysis_page.spec_path(_check_name(name))
+    _one_kind(name)
     if not spec_file.is_file():
         raise HTTPException(404, f"no analysis page {spec_file.name} in data/snapshots/")
     try:
@@ -353,6 +362,7 @@ def render_analysis(name: str, session: DB) -> SavedPng:
 @router.put("/{name}/png", response_model=SavedPng)
 async def save_png(name: str, request: Request) -> SavedPng:
     load_spec(name)  # only a known spec gets an export
+    _one_kind(name)
     body = await request.body()
     if len(body) > MAX_PNG_BYTES:
         raise HTTPException(413, "export larger than 25 MB")

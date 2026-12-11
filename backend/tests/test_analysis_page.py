@@ -104,3 +104,12 @@ def test_dashboard_lists_renders_and_serves_analysis_pages(
     (snap_dir / f"bad{analysis_page.SUFFIX}").write_text(json.dumps({"title": "x"}))
     assert client.post("/snapshots/bad/render").status_code == 422
     assert client.get("/snapshots/BAD/png").status_code == 422
+
+
+def test_a_map_snapshot_and_an_analysis_page_never_share_a_png(
+    seeded: Session, client: TestClient, snap_dir: Path
+) -> None:
+    (snap_dir / f"weekly{analysis_page.SUFFIX}").write_text(json.dumps(SPEC))
+    (snap_dir / "weekly.json").write_text("{}")  # a map spec of the same name
+    assert client.post("/snapshots/weekly/render").status_code == 409
+    assert not (snap_dir / "weekly.png").exists()

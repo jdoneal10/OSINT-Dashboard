@@ -55,6 +55,14 @@ def test_displacement_names_the_nodes_that_rose() -> None:
     assert [n for n, _ in d.gains] == ["rises"]
 
 
+def test_a_month_with_no_data_is_not_a_drop_in_share() -> None:
+    months = _months(25)
+    steady: list[float | None] = [0.6] * 25
+    for gap in (6, 7, 8, 9, 10, 11):  # half a year missing from the snapshot
+        steady[gap] = None
+    assert routes.changes_for("steady", months, steady) == []
+
+
 def _cbp(session: Session, slug: str, month: dt.date, value: float, metric: str) -> None:
     node = session.scalars(select(Node).where(Node.slug == slug)).one()
     sid = session.scalars(select(Source.id).where(Source.slug == "cbp")).one()
