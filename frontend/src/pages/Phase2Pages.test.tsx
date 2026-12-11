@@ -174,6 +174,19 @@ describe('Document detail', () => {
     expect(await screen.findByText('reported in 4 documents · counted once')).toBeInTheDocument()
   })
 
+  it('shows a cash amount with its currency instead of a unit', async () => {
+    const cash = {
+      id: 13, source: 'anam', seizure_date: '2026-12-02', substance: 'cash',
+      chemical_class: null, quantity: 150000, unit: 'units', seizing_agency: 'ANAM',
+      admin1_code: 'MX-MEX', node_id: null, lon: null, lat: null, in_aoi: true,
+      low_priority: false, confidence: 0.6, credibility: 2, llm_model: 'claude-haiku-5-5',
+      prompt_version: 'extract-v17', currency: 'USD', conveyance: 'air_passenger',
+    } // prettier-ignore
+    renderAt('/news/7', { '/documents/7': { ...detail, seizures: [cash] } })
+    expect(await screen.findByText('150,000 USD')).toBeInTheDocument()
+    expect(screen.getByText('air passenger')).toBeInTheDocument()
+  })
+
   it('shows original text, English summary, extracted records with evidence and provenance', async () => {
     renderAt('/news/7')
     expect(await screen.findByText('Texto original del artículo.')).toBeInTheDocument()

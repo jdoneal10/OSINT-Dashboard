@@ -96,6 +96,11 @@ def distinctive(fam: str, unit: str | None, quantity: Decimal | None) -> bool:
     return threshold_u is not None and quantity >= threshold_u
 
 
+def same_currency(a: str | None, b: str | None) -> bool:
+    """Cash in two stated currencies is two seizures; an unstated one may be either."""
+    return a is None or b is None or a == b
+
+
 def same_quantity(a: Decimal | None, b: Decimal | None) -> bool:
     if a is None or b is None or a <= 0 or b <= 0:
         return False
@@ -111,6 +116,7 @@ class Item:
     unit: str | None
     qty: Decimal | None
     admin1: str | None
+    currency: str | None = None  # cash only (extract-v17)
 
 
 @dataclass
@@ -136,6 +142,7 @@ def _matching_items(a: Doc, b: Doc) -> list[tuple[Item, Item]]:
             if y.id in used:
                 continue
             if (x.fam == y.fam and x.unit == y.unit and same_quantity(x.qty, y.qty)
+                    and same_currency(x.currency, y.currency)
                     and abs((x.day - y.day).days) <= DAY_WINDOW):  # fmt: skip
                 out.append((x, y))
                 used.add(y.id)
@@ -247,7 +254,7 @@ def group_seizures(session: Session, since: dt.date | None = None) -> dict[str, 
     items: list[Item] = []
     for sz, doc_id in session.execute(stmt):
         item = Item(sz.id, doc_id, sz.seizure_date, family(sz.substance), sz.unit, sz.quantity,
-                    sz.admin1_code)  # fmt: skip
+                    sz.admin1_code, sz.currency)  # fmt: skip
         docs.setdefault(doc_id, Doc(doc_id)).items.append(item)
         items.append(item)
     if not items:

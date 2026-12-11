@@ -6,7 +6,7 @@ Nothing is stored in the core tables; each run is a JSON-lines file in
 under the stage ``extract-compare``. Run the old prompt first, change the prompt, then run
 the new one and compare.
 
-    uv run python -m app.enrich.prompt_compare set extract-v16 [--seizures 60]
+    uv run python -m app.enrich.prompt_compare set extract-v16 [--seizures 60] [--air-cash 40]
     uv run python -m app.enrich.prompt_compare run extract-v16 v15 [--runs 3]
     uv run python -m app.enrich.prompt_compare compare extract-v16 v15 v16
 """
@@ -40,6 +40,14 @@ METHOD_TEXT = (
     r"|ferrocarril|\mtren\M|contenedor|container|mochila|backpack)"
 )
 
+# Seizure documents about commercial air or cash (extract-v17): airports, flights, baggage,
+# air cargo, or seized currency.
+AIR_CASH_TEXT = (
+    r"(aeropuerto|airport|\mAICM\M|\mAIFA\M|vuelo|flight|equipaje|luggage|baggage|maleta"
+    r"|carga a[eé]rea|air cargo|aerol[ií]nea|airline|efectivo|d[oó]lares|dollars|divisas"
+    r"|moneda extranjera|currency)"
+)
+
 
 class CompareGateway(Gateway):
     """The production gateway, except that failed outputs are not quarantined: a comparison
@@ -55,8 +63,28 @@ def _dir(name: str) -> Path:
     return path
 
 
-def build_set(name: str, seizures: int = 60) -> dict[str, list[int]]:
-    """Documents with record labels plus a fixed sample of seizure documents naming a method."""
+def _seizure_docs(text_pattern: str, exclude: set[int], limit: int) -> list[int]:
+    """A fixed sample (by md5 of the id) of extracted seizure documents matching a pattern."""
+    with session_factory()() as session:
+        text = func.coalesce(Document.title, "") + " " + func.coalesce(Document.original_text, "")
+        return list(
+            session.scalars(
+                select(Document.id)
+                .join(seizure_documents, seizure_documents.c.document_id == Document.id)
+                .join(Seizure, Seizure.id == seizure_documents.c.seizure_id)
+                .where(Document.pipeline_status == "extracted")
+                .where(text.op("~*")(text_pattern))
+                .where(Document.id.not_in(exclude))
+                .group_by(Document.id)
+                .order_by(func.md5(cast(Document.id, Text)))
+                .limit(limit)
+            )
+        )
+
+
+def build_set(name: str, seizures: int = 60, air_cash: int = 0) -> dict[str, list[int]]:
+    """Documents with record labels plus fixed samples of seizure documents naming a method
+    and, when ``air_cash`` is set, about commercial air or cash."""
     path = _dir(name) / "set.json"
     if path.exists():
         loaded: dict[str, list[int]] = json.loads(path.read_text())
@@ -69,21 +97,12 @@ def build_set(name: str, seizures: int = 60) -> dict[str, list[int]]:
                 .distinct()
             )
         )
-        text = func.coalesce(Document.title, "") + " " + func.coalesce(Document.original_text, "")
-        method_docs = list(
-            session.scalars(
-                select(Document.id)
-                .join(seizure_documents, seizure_documents.c.document_id == Document.id)
-                .join(Seizure, Seizure.id == seizure_documents.c.seizure_id)
-                .where(Document.pipeline_status == "extracted")
-                .where(text.op("~*")(METHOD_TEXT))
-                .where(Document.id.not_in(labeled))
-                .group_by(Document.id)
-                .order_by(func.md5(cast(Document.id, Text)))
-                .limit(seizures)
-            )
-        )
+    method_docs = _seizure_docs(METHOD_TEXT, set(labeled), seizures)
     doc_set = {"labeled": labeled, "seizure_methods": method_docs}
+    if air_cash:
+        doc_set["air_and_cash"] = _seizure_docs(
+            AIR_CASH_TEXT, set(labeled) | set(method_docs), air_cash
+        )
     path.write_text(json.dumps(doc_set, indent=1))
     return doc_set
 
@@ -103,6 +122,7 @@ def summarize(doc_id: int, parsed: extract.Extraction | None) -> dict[str, Any]:
                 "substance": s.substance,
                 "conveyance": getattr(s, "conveyance", None),
                 "concealment": getattr(s, "concealment", None),
+                "currency": getattr(s, "currency", None),
             }
             for s in parsed.seizures
         ],
@@ -162,7 +182,10 @@ def compare(name: str, old: str, new: str) -> dict[str, Any]:
     conveyance: Counter[str] = Counter()
     concealment: Counter[str] = Counter()
     stable = changed = 0
-    method_ids = set(doc_set.get("seizure_methods", []))
+    method_ids = set(doc_set.get("seizure_methods", [])) | set(doc_set.get("air_and_cash", []))
+    air_cash_ids = set(doc_set.get("air_and_cash", []))
+    air_conveyance: dict[str, Counter[str]] = {old: Counter(), new: Counter()}
+    cash = {old: [0, 0], new: [0, 0]}  # [cash seizures, with a currency], run 1
     for i in valid:
         per_run = [tuple(sorted(str(m["conveyance"]) for m in r[i]["methods"])) for r in b_runs]
         if i in method_ids and per_run[0]:
@@ -171,6 +194,13 @@ def compare(name: str, old: str, new: str) -> dict[str, Any]:
         for m in b_runs[0][i]["methods"]:
             conveyance[str(m["conveyance"])] += 1
             concealment[str(m["concealment"])] += 1
+        for tag, runs in ((old, a_runs), (new, b_runs)):
+            for m in runs[0][i]["methods"]:
+                if i in air_cash_ids:
+                    air_conveyance[tag][str(m["conveyance"])] += 1
+                if str(m["substance"]).lower() == "cash":
+                    cash[tag][0] += 1
+                    cash[tag][1] += bool(m.get("currency"))
     report = {
         "documents": len(ids),
         "valid_in_every_run": len(valid),
@@ -183,6 +213,10 @@ def compare(name: str, old: str, new: str) -> dict[str, Any]:
         "concealment_run1": dict(concealment.most_common()),
         "method_docs_same_conveyance_all_runs": stable,
         "method_docs_conveyance_changed": changed,
+        "air_and_cash_conveyance_run1": {
+            t: dict(c.most_common()) for t, c in air_conveyance.items()
+        },
+        "cash_seizures_with_currency_run1": {t: f"{c[1]}/{c[0]}" for t, c in cash.items()},
     }
     return report
 
@@ -193,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("set")
     s.add_argument("name")
     s.add_argument("--seizures", type=int, default=60)
+    s.add_argument("--air-cash", type=int, default=0)
     r = sub.add_parser("run")
     r.add_argument("name")
     r.add_argument("tag")
@@ -203,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("new")
     args = parser.parse_args(argv)
     if args.command == "set":
-        doc_set = build_set(args.name, args.seizures)
+        doc_set = build_set(args.name, args.seizures, args.air_cash)
         print({k: len(v) for k, v in doc_set.items()})
     elif args.command == "run":
         run(args.name, args.tag, args.runs)

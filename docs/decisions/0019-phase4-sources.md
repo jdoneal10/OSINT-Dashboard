@@ -71,6 +71,8 @@ IR 4 asks which precursor chemicals enter Mexico, through which ports and from w
   - This is nearly all the site holds. Its public WordPress pages index lists 357 release pages among its 1,138 pages.
   - ANAM's own numbering runs higher (up to 519 in 2022), so many releases were never posted there.
   - The thin 2024–2025 years are therefore a gap in the source, not in collection. Port-level trends from ANAM alone should start in 2026, or lean on SEMAR and FGR reporting for the earlier years.
+- **Titles (fixed 2026-12-09):** the listing cards link "SEGUIR LEYENDO", which had become every document's title. The listing parser now ignores generic link texts and uses the page's own title. The 347 stored titles were restored from each release's first line, its headline; the body text was never affected.
+- **extract-v17 (2026-12-09):** commercial air conveyances and a cash currency were added because of ANAM's airport seizures (`docs/evaluations/2026-12-09-prompt-compare-extract-v17.md`).
 
 ### 4. ATF firearms trace figures for Mexico (owner download)
 - **What:** ATF's yearly trace report for firearms recovered in Mexico and traced. It gives counts by source category and firearm type (amendment 1 below; the newest edition has no source state or time-to-crime for Mexico).

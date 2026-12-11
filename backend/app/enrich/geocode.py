@@ -20,13 +20,16 @@ Unresolved -> ``None`` (the event keeps its text but has no point).
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
+from typing import Any
 
 from geoalchemy2 import Geometry
 from sqlalchemy import Select, cast, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Node, Place, ReferenceArea
+from app.db.models import Event, Node, Place, ReferenceArea, Seizure
+from app.db.session import session_factory
 from app.reference.inegi_load import place_key
 
 MEXICO = {"mexico", "méxico", "mx", "mex"}
@@ -90,9 +93,16 @@ def resolve_state(session: Session, name: str | None) -> tuple[str, str] | None:
             or key.startswith(cand_key + " de ")
         ):
             return code, name
-    if key in {"cdmx", "df", "distrito federal"}:
-        return "MX-CMX", name
-    return None
+    return (alias, name) if (alias := _STATE_ALIASES.get(key)) else None
+
+
+# Names the gazetteer's "México" and "Ciudad de México" do not match: "Estado de México"
+# fails the "<state> de" rule above because the state's own name is the suffix.
+_STATE_ALIASES = {
+    "estado de mexico": "MX-MEX", "edo de mexico": "MX-MEX", "edo mex": "MX-MEX",
+    "edomex": "MX-MEX", "state of mexico": "MX-MEX", "mexico state": "MX-MEX",
+    "cdmx": "MX-CMX", "df": "MX-CMX", "distrito federal": "MX-CMX", "mexico city": "MX-CMX",
+}  # fmt: skip
 
 
 def _state_point(session: Session, code: str) -> tuple[float, float] | None:
@@ -172,6 +182,8 @@ def geocode(
     if country and place_key(country) not in MEXICO:
         return None  # outside the AOI gazetteers
     st = resolve_state(session, state)
+    if st is None and not state and (st := resolve_state(session, municipality)):
+        municipality = None  # "Ciudad de México" given as the municipality, no state
     admin1 = st[0] if st else None
     mun = _find_municipality(session, municipality, admin1)
 
@@ -271,3 +283,62 @@ def in_aoi(country: str | None, state: str | None) -> bool:
     if key in USA:
         return not state or place_key(state) in US_BORDER_STATES
     return False
+
+
+def _from(session: Session, loc: dict[str, Any]) -> GeoResult | None:
+    return geocode(session, place=loc.get("place"), municipality=loc.get("municipality"),
+                   state=loc.get("state"), country=loc.get("country"))  # fmt: skip
+
+
+def repair(session: Session, *, apply: bool = False) -> dict[str, int]:
+    """Geocode again the news events and seizures left without a point, from the location
+    their extraction stored (an event's ``attributes["location"]``, a seizure's ``location``),
+    so a gazetteer or alias fix reaches stored records. Nothing changes without ``apply``.
+    Seizures extracted before the column existed keep no location and are not counted."""
+    events = session.scalars(
+        select(Event).where(Event.geom.is_(None), Event.attributes.has_key("location"))
+    ).all()
+    seizures = session.scalars(
+        select(Seizure).where(Seizure.geom.is_(None), Seizure.location.is_not(None))
+    ).all()
+    out = {"events_unlocated": len(events), "events_resolvable": 0,
+           "seizures_unlocated": len(seizures), "seizures_resolvable": 0}  # fmt: skip
+    for ev in events:
+        loc = ev.attributes.get("location") or {}
+        if (geo := _from(session, loc)) is None:
+            continue
+        out["events_resolvable"] += 1
+        if apply:
+            state_name, municipality_name = area_names(session, geo.admin1_code, geo.admin2_code)
+            ev.geom = func.ST_GeogFromText(geo.ewkt)
+            ev.country_iso3 = geo.country_iso3
+            ev.admin1_code, ev.admin2_code = geo.admin1_code, geo.admin2_code
+            ev.admin1_name = state_name or loc.get("state")
+            ev.admin2_name = municipality_name or loc.get("municipality")
+            ev.geo_precision = geo.precision
+    for sz in seizures:
+        if (geo := _from(session, sz.location or {})) is None:
+            continue
+        out["seizures_resolvable"] += 1
+        if apply:
+            sz.geom = func.ST_GeogFromText(geo.ewkt)
+            sz.country_iso3 = geo.country_iso3
+            sz.admin1_code = geo.admin1_code
+            sz.node_id = geo.node_id
+    if apply:
+        session.commit()
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.enrich.geocode")
+    parser.add_argument("--repair", action="store_true", required=True)
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args(argv)
+    with session_factory()() as session:
+        print(repair(session, apply=args.apply))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -354,6 +354,15 @@ def test_listing_reads_links_from_a_javascript_listing() -> None:
     assert entries[0].published == dt.datetime(2026, 11, 20, 21, 46, tzinfo=dt.UTC)
 
 
+def test_listing_skips_read_more_text_for_a_better_candidate() -> None:
+    content = (
+        b'<a href="/comunicado-1/" aria-label="Aduanas asegura cocaina">Seguir leyendo</a>'
+        b'<a href="/comunicado-2/">Leer m&aacute;s &raquo;</a>'
+    )
+    entries = news.parse_listing(content, "https://www.anam.gob.mx/", r"^/comunicado-\d/$")
+    assert [e.title for e in entries] == ["Aduanas asegura cocaina", None]
+
+
 def test_listing_keeps_only_named_query_values_and_reads_card_dates() -> None:
     """FGR names each release by its ``suri`` query value; the listing is ISO-8859-1."""
     content = (FIX / "fgr-listing.html").read_bytes()
@@ -568,3 +577,12 @@ def test_index_pattern_needs_a_year_group() -> None:
         feed_registry.Feed.model_validate(
             feed | {"discovery": "listing", "link_pattern": "^/a$", "index_pattern": "^/b/$"}
         )
+
+
+def test_generic_link_text_is_not_a_title(seeded: Session) -> None:
+    """ANAM's cards link "SEGUIR LEYENDO"; the article page's own title is used instead."""
+    site = Site()
+    _run(site, "test-yearly")
+    titles = {d.title for d in _docs(seeded, "test-yearly")}
+    assert "SEGUIR LEYENDO" not in titles
+    assert None not in titles

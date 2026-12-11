@@ -58,6 +58,17 @@ def test_small_common_lots_never_link_on_their_own() -> None:
     assert len(sg.same_seizure(a, b, shared_cluster=True)) == 2
 
 
+def test_cash_in_two_stated_currencies_never_links() -> None:
+    def cash(i: int, currency: str | None) -> Doc:
+        item = _item(i, i, "cash", "units", "150000")
+        item.currency = currency
+        return Doc(i, [item])
+
+    assert not sg.same_seizure(cash(1, "USD"), cash(2, "MXN"), shared_cluster=False)
+    assert sg.same_seizure(cash(1, "USD"), cash(2, "USD"), shared_cluster=False)
+    assert sg.same_seizure(cash(1, "USD"), cash(2, None), shared_cluster=False)
+
+
 def test_other_state_other_week_or_other_quantity_never_link() -> None:
     a = Doc(1, [_item(1, 1, "cocaine", "kg", "400")])
     assert not sg.same_seizure(

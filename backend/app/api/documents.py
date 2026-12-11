@@ -114,6 +114,7 @@ class SeizureOut(BaseModel):
     low_priority: bool  # owner priority framework: small drug amount or contraband
     conveyance: str | None = None  # extract-v16 rule S7: how traffickers moved it
     concealment: str | None = None  # how traffickers hid it
+    currency: str | None = None  # cash only, ISO 4217 (extract-v17)
     confidence: float | None
     credibility: int | None
     llm_model: str | None
@@ -408,6 +409,7 @@ def seizures_for(session: Session, doc_id: int) -> list[SeizureOut]:
             low_priority=s.low_priority,
             conveyance=s.conveyance,
             concealment=s.concealment,
+            currency=s.currency,
             confidence=float(s.confidence) if s.confidence is not None else None,
             credibility=s.credibility,
             llm_model=s.llm_model,

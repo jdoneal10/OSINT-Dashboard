@@ -298,6 +298,8 @@ export interface SeizureRecord {
   /** How traffickers moved and hid the item, as reported (extract-v16 rule S7); null: not stated. */
   conveyance?: string | null
   concealment?: string | null
+  /** Cash only: ISO 4217 code (extract-v17). */
+  currency?: string | null
   confidence: number | null
   credibility: number | null
   llm_model: string | null

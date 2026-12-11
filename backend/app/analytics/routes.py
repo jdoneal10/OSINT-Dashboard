@@ -273,7 +273,9 @@ def method_counts(session: Session, field: str, state: str) -> tuple[Counts, int
 
 
 def method_label(slug: str) -> str:
-    return "Go-fast boat" if slug == "go_fast_boat" else slug.replace("_", " ").capitalize()
+    special = {"go_fast_boat": "Go-fast boat", "air_cargo": "Commercial air cargo",
+               "air_passenger": "Commercial air passenger"}  # fmt: skip
+    return special.get(slug) or slug.replace("_", " ").capitalize()
 
 
 def counts_for(session: Session, family: str, group: str) -> Counts:

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import datetime as dt
 import shutil
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.enrich.geocode import area_names, geocode, in_aoi, resolve_state
+from app.db.models import Event, Seizure, Source
+from app.enrich.geocode import area_names, geocode, in_aoi, repair, resolve_state
 from app.reference.inegi_load import load
 
 FIX = Path(__file__).parent / "fixtures" / "inegi"
@@ -27,6 +30,10 @@ def gazetteer(seeded: Session, raw_dir: Path) -> Session:
         ("Coahuila de Zaragoza", "MX-COA"),
         ("Coahuila", "MX-COA"),
         ("CDMX", "MX-CMX"),
+        ("Mexico City", "MX-CMX"),
+        ("Estado de México", "MX-MEX"),
+        ("State of Mexico", "MX-MEX"),
+        ("Edo. Méx.", "MX-MEX"),
         ("Atlantis", None),
     ],
 )
@@ -120,3 +127,37 @@ def test_area_names_come_from_the_gazetteer(gazetteer: Session) -> None:
     )
     assert area_names(gazetteer, "MX-MEX", None) == ("Estado de México", None)
     assert area_names(gazetteer, None, "99999") == (None, None)
+
+
+def test_state_given_as_the_municipality(gazetteer: Session) -> None:
+    r = geocode(gazetteer, place="Aduana de carga del AICM", municipality="CDMX", state=None)
+    assert r is not None
+    assert (r.admin1_code, r.precision) == ("MX-CMX", 3)
+
+
+def test_repair_geocodes_stored_locations_again(gazetteer: Session) -> None:
+    src = gazetteer.scalars(select(Source).where(Source.slug == "acled")).one()
+    now = dt.datetime.now(dt.UTC)
+    location = {"state": "Estado de México", "country": "Mexico"}
+    ev = Event(source_id=src.id, source_key="REPAIR1", retrieved_at=now,
+               event_date=dt.date(2026, 12, 1), event_type="Battles",
+               attributes={"location": location})  # fmt: skip
+    day = dt.date(2026, 12, 1)
+    sz = Seizure(source_id=src.id, source_key="REPAIR1:s0", retrieved_at=now, seizure_date=day,
+                 substance="cash", location=location)  # fmt: skip
+    old = Seizure(source_id=src.id, source_key="REPAIR1:s1", retrieved_at=now, seizure_date=day,
+                  substance="cash")  # fmt: skip
+    gazetteer.add_all([ev, sz, old])
+    gazetteer.flush()
+    assert repair(gazetteer) == {"events_unlocated": 1, "events_resolvable": 1,
+                                 "seizures_unlocated": 1, "seizures_resolvable": 1}  # fmt: skip
+    assert ev.admin1_code is None  # nothing changes without apply
+    repair(gazetteer, apply=True)
+    for row in (ev, sz, old):
+        gazetteer.refresh(row)
+    assert (ev.admin1_code, ev.geo_precision, ev.country_iso3) == ("MX-MEX", 3, "MEX")
+    assert ev.geom is not None
+    assert (sz.admin1_code, sz.country_iso3) == ("MX-MEX", "MEX")
+    assert sz.geom is not None
+    assert old.geom is None
+    assert repair(gazetteer)["events_unlocated"] == 0

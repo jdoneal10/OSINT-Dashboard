@@ -223,6 +223,12 @@ def _script_fragments(text: str) -> list[Any]:
     return out
 
 
+# Link texts that name no article ("read more" buttons beside a card's heading).
+_GENERIC_LINK = re.compile(
+    r"^(seguir leyendo|leer m[aá]s|ver m[aá]s|read more|continue reading|more)\W*$", re.IGNORECASE
+)
+
+
 def parse_listing(
     content: bytes,
     base_url: str,
@@ -260,9 +266,10 @@ def parse_listing(
                 if not kept:
                     continue
                 url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), ""))
-            title = (
-                _card_title(a) or a.get("aria-label") or " ".join(a.text_content().split()) or None
-            )
+            # A "Seguir leyendo" button (ANAM) names no article: the next candidate, or the
+            # page's own title, is used instead.
+            candidates = (_card_title(a), a.get("aria-label"), " ".join(a.text_content().split()))
+            title = next((c for c in candidates if c and not _GENERIC_LINK.match(c)), None)
             known = seen.get(url)
             if known is None:
                 seen[url] = Entry(url=url, title=title, published=_listed_time(a))

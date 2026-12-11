@@ -88,7 +88,10 @@ log = logging.getLogger(__name__)
 #     never how authorities found it (PLAN.md decision 21, smuggling methods by corridor)
 #     `make reextract` would now queue v14 documents too; they need it only if they were
 #     quarantined, so run it with that in mind
-PROMPT_VERSION = "extract-v16"
+# v17: commercial air conveyances (air_cargo, air_passenger), so airport seizures (ANAM:
+#     AICM, AIFA, Cancún) are no longer forced into light_aircraft, parcel or other; a
+#     currency code on cash seizures; rule S1 names apócrifo and pirata goods as counterfeit
+PROMPT_VERSION = "extract-v17"
 # The owner's labels are on v9, and v10 differs from it only in dates. The labeling top-up
 # and `make eval` stay on v9 until the owner moves them, and `make reextract` leaves v9
 # records alone: their dates are fixed by reviewed correction, not by replacing the records.
@@ -254,8 +257,8 @@ SeizureUnit = Literal["kg", "lb", "g", "l", "units", "pills", "packages", "doses
 # authorities found it: inspections, scanners, dogs, checkpoints and patrols are not methods.
 Conveyance = Literal[
     "tunnel", "semi_submersible", "go_fast_boat", "other_vessel", "shipping_container",
-    "cargo_truck", "passenger_vehicle", "bus", "rail", "light_aircraft", "drone",
-    "parcel_or_courier", "on_foot", "other", "not_stated",
+    "cargo_truck", "passenger_vehicle", "bus", "rail", "light_aircraft", "air_cargo",
+    "air_passenger", "drone", "parcel_or_courier", "on_foot", "other", "not_stated",
 ]  # fmt: skip
 Concealment = Literal[
     "hidden_compartment", "among_legitimate_cargo", "disguised_as_other_goods", "on_body",
@@ -287,6 +290,11 @@ class ExtractedSeizure(BaseModel):
         "without a weight; 'units' for firearms, rounds, magazines and other counted items",
     )
     seizing_agency: str | None = Field(default=None, description="Agency or force, not a person")
+    currency: str | None = Field(
+        default=None,
+        description="Cash only: ISO 4217 code of the currency (USD, MXN, EUR); null if not "
+        "stated or not cash",
+    )
     conveyance: Conveyance = Field(
         default="not_stated", description="Rule S7: how traffickers moved this item"
     )
@@ -616,7 +624,8 @@ outlet, hearing or agency), else null.
 
 SEIZURE RULES
 S1. Not seizures: auctions, forfeiture, return or destruction of goods seized earlier; \
-counterfeit or trademark-infringing goods; vehicles, property, jewelry or livestock taken from \
+counterfeit or trademark-infringing goods (apócrifo, pirata, falsificado), even at a port or \
+customs post; vehicles, property, jewelry or livestock taken from \
 suspects (mention them in description only). Court hearings or charges that mention an \
 earlier seizure do not create a new one unless the article itself reports that seizure.
 S2. One record per item category. Split a mixed load into separate records: each drug on its \
@@ -645,7 +654,9 @@ mil" = 31856000; "dos mil" = 2000. In Spanish text a dot or space can separate t
 ("1.250 kilos" = 1250 kg) and a comma can be the decimal mark ("2,5 kg" = 2.5 kg); read it \
 from context. "About", "more than" or "nearly" a figure: use the figure.
    - Pills or tablets: unit pills. Doses: unit doses. Firearms, rounds, magazines, \
-grenades, drones: unit units. Cash: the amount, unit units, with the currency in description.
+grenades, drones: unit units. Cash: the amount, unit units, and currency as its ISO 4217 code \
+(dólares or USD = USD; pesos = MXN; euros = EUR). One record per currency; currency null when the\
+ text does not name it.
    - No figure stated: quantity null, unit null (or "packages" per above). Never invent one.
 S6. seizure_date is the day of the seizure. If the text only gives the day it was \
 announced, use null.
@@ -658,7 +669,11 @@ shipping_container (sea container at a port); cargo_truck (tractor-trailer, trá
 truck, freight pickup); passenger_vehicle (car, SUV, pickup or motorcycle carrying \
 people); bus (any passenger or commercial bus, its luggage hold included, whether a \
 passenger or the driver carried the item); rail; light_aircraft (avioneta, ultralight, \
-helicopter); drone; parcel_or_courier (mail, paquetería, courier); on_foot (backpackers, \
+helicopter: a private or small aircraft, never a commercial flight); air_cargo (commercial air \
+freight: an airline's cargo hold, an air cargo terminal, carga aérea or courier freight \
+consolidated on a cargo flight); air_passenger (carried by a passenger on a commercial flight, in\
+ checked or carry-on baggage or on the body); drone; parcel_or_courier (mail, paquetería, \
+courier, envío postal; an individual parcel even when it travels by air); on_foot (backpackers, \
 body carriers, pedestrians crossing); other (a stated means that fits none of these). \
 not_stated when the text does not say, or the item was found at a home, lab, warehouse, \
 field or stash site. One value per item: the means that carried it when it was seized.
@@ -672,6 +687,15 @@ SEIZURE SUBSTANCES
 fentanyl; methamphetamine; cocaine; heroin; marijuana; opium gum; unidentified drug; \
 precursor chemicals; firearms; ammunition; magazines; explosives; drones; cash; \
 crypto-mining equipment; contraband <goods>"""
+
+
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
+
+
+def currency_code(value: str | None) -> str | None:
+    """An ISO 4217-shaped code, or None (the model may write "usd" or "US dollars")."""
+    code = (value or "").strip().upper()
+    return code if _CURRENCY.match(code) else None
 
 
 def build_system(session: Session) -> str:
@@ -995,6 +1019,7 @@ def store_extraction(
         geo = geocode(session, place=s.location.place, municipality=s.location.municipality,
                       state=s.location.state, country=s.location.country)  # fmt: skip
         quantity = Decimal(str(s.quantity)) if s.quantity is not None else None
+        sz_substance = canonical_substance(s.substance)
         sz = Seizure(
             source_id=doc.source_id,
             source_key=f"{prefix}s{i}",
@@ -1003,18 +1028,20 @@ def store_extraction(
             confidence=confidence,
             seizure_date=when,
             geom=func.ST_GeogFromText(geo.ewkt) if geo else None,
-            substance=canonical_substance(s.substance),
+            substance=sz_substance,
             chemical_class=", ".join(s.chemicals)[:64] or None,
             quantity=quantity,
             unit=s.unit,
             low_priority=seizure_low_priority(s.substance, quantity, s.unit),
             seizing_agency=s.seizing_agency,
+            currency=currency_code(s.currency) if sz_substance == "cash" else None,
             conveyance=None if s.conveyance == "not_stated" else s.conveyance,
             concealment=None if s.concealment == "not_stated" else s.concealment,
             node_id=geo.node_id if geo else None,
             country_iso3=geo.country_iso3 if geo else None,
             in_aoi=in_aoi(s.location.country, s.location.state),
             admin1_code=geo.admin1_code if geo else None,
+            location=s.location.model_dump(),
             **llm,
         )
         session.add(sz)
@@ -1347,7 +1374,9 @@ DRONE_TEXT_PATTERN = (
 )
 
 
-def mark_for_reextraction(*, drones_only: bool = False, seizures_only: bool = False) -> int:
+def mark_for_reextraction(
+    *, drones_only: bool = False, seizures_only: bool = False, unlocated_seizures: bool = False
+) -> int:
     """Queue documents Haiku processed under an older prompt version (a backfill; batched).
 
     Covers documents it extracted and documents it judged not relevant. Documents whose
@@ -1357,6 +1386,9 @@ def mark_for_reextraction(*, drones_only: bool = False, seizures_only: bool = Fa
     ``drones_only`` limits the queue to documents whose title or text matches
     ``DRONE_TEXT_PATTERN`` (the extract-v14 carrier and claim backfill); ``seizures_only``
     to documents with a stored seizure (the extract-v16 smuggling-method backfill).
+    ``unlocated_seizures`` queues, under any prompt version but v9, documents with a seizure
+    that has no point and no stored location (extracted before ``Seizure.location``), so a
+    gazetteer fix reaches them; later ones are repaired by ``app.enrich.geocode --repair``.
     """
     corrected = select(Annotation.target_id).where(
         Annotation.target_table == "documents", Annotation.body.startswith(CORRECTED)
@@ -1376,9 +1408,18 @@ def mark_for_reextraction(*, drones_only: bool = False, seizures_only: bool = Fa
                 Document.id.in_(select(seizure_documents.c.document_id))
                 if seizures_only
                 else true(),
+                Document.id.in_(
+                    select(seizure_documents.c.document_id)
+                    .join(Seizure, Seizure.id == seizure_documents.c.seizure_id)
+                    .where(Seizure.geom.is_(None), Seizure.location.is_(None))
+                )
+                if unlocated_seizures
+                else true(),
                 Document.pipeline_status.in_(("extracted", "filtered_out")),
                 Document.prompt_version.is_not(None),  # Haiku has seen it
-                Document.prompt_version.not_in((PROMPT_VERSION, LABELED_VERSION)),
+                Document.prompt_version.not_in(
+                    (LABELED_VERSION,) if unlocated_seizures else (PROMPT_VERSION, LABELED_VERSION)
+                ),
                 Document.id.not_in(labeled),
                 Document.id.not_in(grid_labeled),
                 Document.id.not_in(uxs_labeled),
@@ -1422,6 +1463,12 @@ def main(argv: list[str] | None = None) -> int:
         help="with --reextract: only documents with a stored seizure (extract-v16 methods)",
     )
     parser.add_argument(
+        "--unlocated-seizures",
+        action="store_true",
+        help="with --reextract: documents with a seizure that has no point or stored location, "
+        "under any prompt version",
+    )
+    parser.add_argument(
         "--reprioritize",
         action="store_true",
         help="recompute seizure priority from the owner's thresholds (local, free)",
@@ -1430,7 +1477,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.reprioritize:
         print(f"Updated priority on {reprioritize()} seizure(s).")
     if args.reextract:
-        n = mark_for_reextraction(drones_only=args.drones_only, seizures_only=args.seizures_only)
+        n = mark_for_reextraction(
+            drones_only=args.drones_only,
+            seizures_only=args.seizures_only,
+            unlocated_seizures=args.unlocated_seizures,
+        )
         print(f"Queued {n} document(s); the pipeline batches them.")
     return 0
 

@@ -37,7 +37,7 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import (
@@ -554,8 +554,8 @@ class WatchlistItem(TimestampMixin, Base):
 # how authorities found an item. NULL means not stated.
 SEIZURE_CONVEYANCES = (
     "tunnel", "semi_submersible", "go_fast_boat", "other_vessel", "shipping_container",
-    "cargo_truck", "passenger_vehicle", "bus", "rail", "light_aircraft", "drone",
-    "parcel_or_courier", "on_foot", "other",
+    "cargo_truck", "passenger_vehicle", "bus", "rail", "light_aircraft", "air_cargo",
+    "air_passenger", "drone", "parcel_or_courier", "on_foot", "other",
 )  # fmt: skip
 SEIZURE_CONCEALMENTS = (
     "hidden_compartment", "among_legitimate_cargo", "disguised_as_other_goods", "on_body",
@@ -570,6 +570,7 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
         CheckConstraint("quantity IS NULL OR quantity >= 0", "quantity"),
         _check_in("conveyance", SEIZURE_CONVEYANCES, "conveyance"),
         _check_in("concealment", SEIZURE_CONCEALMENTS, "concealment"),
+        CheckConstraint("currency IS NULL OR currency ~ '^[A-Z]{3}$'", "currency"),
         _gist("seizures", "geom"),
     )
 
@@ -590,6 +591,10 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     # contraband goods. A correct record, hidden from the feed by default like out-of-AOI.
     low_priority: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     conveyance: Mapped[str | None] = mapped_column(String(24))
+    currency: Mapped[str | None] = mapped_column(String(3))  # cash only, ISO 4217 (extract-v17)
+    # The location as extracted (place, municipality, state, country), kept so a gazetteer fix
+    # can geocode the seizure again without re-extraction (app.enrich.geocode --repair).
+    location: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     concealment: Mapped[str | None] = mapped_column(String(32))
     # The same seizure reported by another document (app.enrich.seizure_groups; ADR 0017):
     # points at the group's first record. NULL marks the record that stands for the seizure.

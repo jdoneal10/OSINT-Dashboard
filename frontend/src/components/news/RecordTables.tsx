@@ -246,7 +246,11 @@ export function SeizuresTable({
                   </div>
                 )}
               </td>
-              <td className={`${TD} tabular-nums`}>{quantity(s.quantity, s.unit)}</td>
+              <td className={`${TD} tabular-nums`}>
+                {s.currency
+                  ? `${quantity(s.quantity, null)} ${s.currency}`
+                  : quantity(s.quantity, s.unit)}
+              </td>
               <td className={TD}>{s.seizure_date}</td>
               <td className={TD}>{s.seizing_agency ?? '—'}</td>
               <td className={TD}>

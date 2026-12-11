@@ -210,6 +210,18 @@ def test_reextraction_replaces_records(seeded: Session, doc_id: int) -> None:
     assert seeded.scalar(select(func.count()).select_from(Seizure)) == 1
 
 
+def test_unlocated_seizures_queue_under_the_current_prompt(seeded: Session, doc_id: int) -> None:
+    _run(_resp(GOOD))  # current prompt: --reextract alone leaves it
+    assert extract.mark_for_reextraction() == 0
+    assert extract.mark_for_reextraction(unlocated_seizures=True) == 0  # location is stored
+    with seeded.begin():
+        sz = seeded.scalars(select(Seizure)).one()
+        sz.location, sz.geom = None, None  # extracted before Seizure.location existed
+    assert extract.mark_for_reextraction(unlocated_seizures=True) == 1
+    seeded.expire_all()
+    assert seeded.get_one(Document, doc_id).pipeline_status == "relevant"
+
+
 def test_system_block_is_deterministic_and_cacheable(seeded: Session) -> None:
     a, b = extract.build_system(seeded), extract.build_system(seeded)
     assert a == b
@@ -596,6 +608,38 @@ def test_seizure_methods_are_stored_and_not_stated_is_null(seeded: Session, doc_
         select(Seizure.conveyance, Seizure.concealment).order_by(Seizure.source_key)
     ).all()
     assert [tuple(r) for r in rows] == [("cargo_truck", "among_legitimate_cargo"), (None, None)]
+
+
+def test_air_conveyances_and_cash_currency_are_stored(seeded: Session, doc_id: int) -> None:
+    """extract-v17: commercial air conveyances; a currency code on cash only."""
+    payload = json.loads(json.dumps(GOOD))
+    payload["seizures"] = [
+        _seizure("cash", 750000, "units") | {"currency": "usd", "conveyance": "air_passenger"},
+        _seizure("cash", 5900, "units") | {"currency": "pesos mexicanos"},
+        _seizure("precursor chemicals", 12, "kg") | {"currency": "USD", "conveyance": "air_cargo"},
+    ]
+    _run(_resp(payload))
+    rows = seeded.execute(
+        select(Seizure.substance, Seizure.currency, Seizure.conveyance).order_by(Seizure.source_key)
+    ).all()
+    assert [tuple(r) for r in rows] == [
+        ("cash", "USD", "air_passenger"),
+        ("cash", None, None),  # not a code: dropped rather than guessed
+        ("precursor chemicals", None, "air_cargo"),  # currency only on cash
+    ]
+    assert "air_cargo (commercial air freight" in extract.RULES
+    assert "apócrifo, pirata" in extract.RULES
+    # The extracted location is kept for `app.enrich.geocode --repair`.
+    stored = seeded.scalars(select(Seizure.location).order_by(Seizure.source_key)).first()
+    assert stored is not None
+    assert set(stored) == {"place", "municipality", "state", "country"}
+
+
+@pytest.mark.parametrize(
+    ("value", "code"), [("USD", "USD"), (" mxn ", "MXN"), ("US dollars", None), (None, None)]
+)
+def test_currency_code(value: str | None, code: str | None) -> None:
+    assert extract.currency_code(value) == code
 
 
 def test_seizure_method_values_match_the_database() -> None:
