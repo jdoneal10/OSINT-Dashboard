@@ -58,6 +58,33 @@ def test_small_common_lots_never_link_on_their_own() -> None:
     assert len(sg.same_seizure(a, b, shared_cluster=True)) == 2
 
 
+def test_a_document_recalling_an_older_seizure_still_matches_its_new_one() -> None:
+    """A court story names an earlier seizure too: its first date is months back."""
+    court = Doc(1, [_item(1, 1, "cocaine", "kg", "900", day=-75),
+                    _item(2, 1, "cocaine", "kg", "400")])  # fmt: skip
+    arrest = Doc(2, [_item(3, 2, "cocaine", "kg", "400", day=1)])
+    assert sg.same_seizure(court, arrest, shared_cluster=False) == [
+        (court.items[1], arrest.items[0])
+    ]
+    assert sg.same_seizure(arrest, court, shared_cluster=False)
+
+
+def test_a_roundup_never_joins_items_from_another_state() -> None:
+    """A government roundup covers many states: only items in one state can be one seizure,
+    unless the two reports are already one incident (a border town placed either side)."""
+    roundup = Doc(1, [_item(1, 1, "cocaine", "kg", "400", state="MX-SIN"),
+                      _item(2, 1, "firearms", "units", "1", state="MX-VER")])  # fmt: skip
+    local = Doc(2, [_item(3, 2, "cocaine", "kg", "400", state="MX-SIN"),
+                    _item(4, 2, "firearms", "units", "1", state="MX-SIN")])  # fmt: skip
+    assert sg.same_seizure(roundup, local, shared_cluster=False) == [
+        (roundup.items[0], local.items[0])
+    ]
+    assert len(sg.same_seizure(roundup, local, shared_cluster=True)) == 2
+    # A roundup of three or more states never crosses a state line, even in one cluster.
+    roundup.items.append(_item(5, 1, "marijuana", "kg", "50", state="MX-GRO"))
+    assert len(sg.same_seizure(roundup, local, shared_cluster=True)) == 1
+
+
 def test_cash_in_two_stated_currencies_never_links() -> None:
     def cash(i: int, currency: str | None) -> Doc:
         item = _item(i, i, "cash", "units", "150000")

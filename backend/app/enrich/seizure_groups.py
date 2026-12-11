@@ -5,9 +5,13 @@ records (the 2026-12-02 Lázaro Cárdenas cocaine, for one). Records stay as ext
 its document and citation; a duplicate points at its group's first record with
 ``duplicate_of_id``, and totals count only records where that is NULL.
 
-Two documents report the same seizure when they are in the same state (when both say) and
-within ``DAY_WINDOW`` days, and their items agree, item by item: same substance family, same
-unit, quantities within ``QTY_TOLERANCE``. Then:
+Two documents report the same seizure when their seizure dates come within ``DAY_WINDOW`` days
+(a document is compared by the range of its items' dates: a court story may also recall an
+older seizure) and their items agree, item by item: same substance family, same unit,
+quantities within ``QTY_TOLERANCE``, dates within ``DAY_WINDOW``, and the same state when both
+say (a government roundup covers many states). Two local reports (at most ``LOCAL_STATES``
+states each) already in one incident cluster may match across a state line, since outlets can
+place a border town either side of it; a roundup never does. Then:
 
 - one matching **distinctive** item is enough (a quantity few seizures share, such as 2.9 t of
   cocaine or 171,800 L of fuel) if the documents are a day apart or share an event cluster;
@@ -24,8 +28,7 @@ owner links such a record to one it repeats with ``--same SEIZURE OTHER``; the l
 annotation on the seizure and is applied on every regroup, so it survives the pipeline's
 passes. Both documents are marked hand-corrected so re-extraction keeps their record IDs.
 
-    python -m app.enrich.seizure_groups            # regroup the last LOOKBACK_DAYS
-    python -m app.enrich.seizure_groups --rebuild  # regroup every seizure
+    python -m app.enrich.seizure_groups            # regroup every seizure (under a second)
     python -m app.enrich.seizure_groups --same 5555 5449 --why "..."  # owner link
 """
 
@@ -51,7 +54,7 @@ log = logging.getLogger(__name__)
 
 DAY_WINDOW = 2
 QTY_TOLERANCE = Decimal("0.05")
-LOOKBACK_DAYS = 30
+LOCAL_STATES = 2  # a report on at most two states (a border town) is local, not a roundup
 
 # Substance families: extraction words the same seizure differently across outlets
 # ("contraband fuel", "contraband <hydrocarbon mixture>").
@@ -96,6 +99,13 @@ def distinctive(fam: str, unit: str | None, quantity: Decimal | None) -> bool:
     return threshold_u is not None and quantity >= threshold_u
 
 
+def same_state(a: str | None, b: str | None) -> bool:
+    """Items in two known states are two seizures. The documents' own check is not enough: a
+    government roundup reports seizures in many states, so it shares a state with almost
+    any other report."""
+    return a is None or b is None or a == b
+
+
 def same_currency(a: str | None, b: str | None) -> bool:
     """Cash in two stated currencies is two seizures; an unstated one may be either."""
     return a is None or b is None or a == b
@@ -129,34 +139,55 @@ class Doc:
         return min(i.day for i in self.items)
 
     @property
+    def last(self) -> dt.date:
+        """A document can report seizures of several dates (a court story recalling an earlier
+        one), so it is compared by the range of its items' dates, not its first date alone."""
+        return max(i.day for i in self.items)
+
+    @property
     def states(self) -> set[str]:
         return {i.admin1 for i in self.items if i.admin1}
 
 
-def _matching_items(a: Doc, b: Doc) -> list[tuple[Item, Item]]:
-    """One-to-one item matches between two documents (each item used once)."""
+def _matching_items(a: Doc, b: Doc, any_state: bool = False) -> list[tuple[Item, Item]]:
+    """One-to-one item matches between two documents (each item used once).
+
+    Items in the same state (or with a state unknown) are matched first. With ``any_state``
+    (the documents' events share an incident cluster) the items still unmatched may then match
+    across a state line: two outlets can place one border-town arrest on either side of it.
+    A roundup's item from another state never takes the place of its item from this one.
+    """
     used: set[int] = set()
+    taken: set[int] = set()
     out = []
-    for x in a.items:
-        for y in b.items:
-            if y.id in used:
+    for across in (False, True) if any_state else (False,):
+        for x in a.items:
+            if x.id in taken:
                 continue
-            if (x.fam == y.fam and x.unit == y.unit and same_quantity(x.qty, y.qty)
-                    and same_currency(x.currency, y.currency)
-                    and abs((x.day - y.day).days) <= DAY_WINDOW):  # fmt: skip
-                out.append((x, y))
-                used.add(y.id)
-                break
+            for y in b.items:
+                if y.id in used:
+                    continue
+                if (x.fam == y.fam and x.unit == y.unit and same_quantity(x.qty, y.qty)
+                        and same_currency(x.currency, y.currency)
+                        and (across or same_state(x.admin1, y.admin1))
+                        and abs((x.day - y.day).days) <= DAY_WINDOW):  # fmt: skip
+                    out.append((x, y))
+                    used.add(y.id)
+                    taken.add(x.id)
+                    break
     return out
 
 
 def same_seizure(a: Doc, b: Doc, shared_cluster: bool) -> list[tuple[Item, Item]]:
     """The matched item pairs if documents ``a`` and ``b`` report the same seizure, else []."""
-    if abs((a.day - b.day).days) > DAY_WINDOW:
+    if (b.day - a.last).days > DAY_WINDOW or (a.day - b.last).days > DAY_WINDOW:
         return []
     if a.states and b.states and not (a.states & b.states):
         return []
-    pairs = _matching_items(a, b)
+    # Across a state line only within one incident, and never for a roundup (three or more
+    # states): roundups share clusters with many incidents and with one another.
+    local = len(a.states) <= LOCAL_STATES and len(b.states) <= LOCAL_STATES
+    pairs = _matching_items(a, b, any_state=shared_cluster and local)
     if not pairs:
         return []
     near = min(abs((x.day - y.day).days) for x, y in pairs) <= 1
@@ -272,8 +303,8 @@ def group_seizures(session: Session, since: dt.date | None = None) -> dict[str, 
     ordered = sorted(docs.values(), key=lambda d: d.day)
     for i, a in enumerate(ordered):
         for b in ordered[i + 1 :]:
-            if (b.day - a.day).days > DAY_WINDOW:
-                break
+            if (b.day - a.last).days > DAY_WINDOW:
+                break  # sorted by first date: no later document comes within the window
             for x, y in same_seizure(a, b, bool(clusters[a.id] & clusters[b.id])):
                 groups.union(x.id, y.id)
     _apply_owner_links(session, groups)
@@ -293,15 +324,16 @@ def group_seizures(session: Session, since: dt.date | None = None) -> dict[str, 
 
 
 def run_groups() -> dict[str, int]:
-    """Pipeline stage: regroup the last ``LOOKBACK_DAYS`` (new reports join older groups)."""
-    since = dt.datetime.now(dt.UTC).date() - dt.timedelta(days=LOOKBACK_DAYS)
+    """Pipeline stage: regroup every seizure. A window regroups documents only in part (a
+    court story's earlier seizure falls outside it), so its groups drifted from a rebuild's;
+    all of them take under a second."""
     with session_factory()() as session, session.begin():
-        return group_seizures(session, since)
+        return group_seizures(session)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.enrich.seizure_groups")
-    parser.add_argument("--rebuild", action="store_true", help="regroup every seizure")
+    parser.add_argument("--rebuild", action="store_true", help="the default; kept for scripts")
     parser.add_argument("--same", nargs=2, type=int, metavar=("SEIZURE", "OTHER"),
                         help="owner link: SEIZURE reports the same seizure as OTHER")  # fmt: skip
     parser.add_argument("--why", default="owner link", help="reason recorded with --same")
@@ -310,9 +342,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.same:
         with session_factory()() as session, session.begin():
             link_same(session, args.same[0], args.same[1], args.why)
-            out = group_seizures(session)
-    elif args.rebuild:
-        with session_factory()() as session, session.begin():
             out = group_seizures(session)
     else:
         out = run_groups()
