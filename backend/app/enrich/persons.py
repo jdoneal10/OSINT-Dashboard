@@ -262,9 +262,14 @@ def _us_reports(
     reported, False if U.S. person status rests on the presumption alone."""
     out = {}
     for i, p in enumerate(people):
-        if not p.us_nexus or us_persons.foreign_national(p.nationality):
+        if not (p.us_nexus or us_persons.us_citizen(p.nationality)):
             continue
-        reported = [p.nationality] if p.nationality else []
+        if us_persons.foreign_national(p.nationality):
+            continue
+        # "unknown" or "N/A" reports nothing: then the stored record's nationality decides.
+        reported = (
+            [p.nationality] if p.nationality and us_persons.nationality_codes(p.nationality) else []
+        )
         if not reported:
             _, match = _stored_match(session, p, text, prior)
             reported = us_persons.identity_nationalities(session, match) if match else []
@@ -286,14 +291,23 @@ def us_person_indices(
     return {i for i, us in _us_reports(session, people, text, prior).items() if us or presume}
 
 
-def _forget_us_person(session: Session, p: PersonLike, text: str, prior: list[Prior]) -> None:
-    """Delete the stored identity this report shows to be a U.S. person, if there is one."""
+def _forget_us_person(
+    session: Session, p: PersonLike, text: str, prior: list[Prior], document_id: int
+) -> None:
+    """Deal with a stored record this U.S.-person report matches.
+
+    The record this document itself gave the person before is that person: its identity is
+    deleted. A record matched by full name alone may be a namesake (another person with the
+    same three-word name), so it stays and is flagged for the owner's review.
+    """
     before, target = _stored_match(session, p, text, prior)
     if before is not None:
         prior.remove(before)
-    if target is not None:
-        gone = set(us_persons.delete_identity(session, target))
+        gone = set(us_persons.delete_identity(session, before.person_id))
         prior[:] = [q for q in prior if q.person_id not in gone]
+    elif target is not None:
+        us_persons.flag_namesake(session, target, document_id)
+        log.warning("person %d flagged: a U.S.-person report matches its full name", target)
 
 
 def _person(session: Session, name: str, aliases: Sequence[str], prior: list[Prior]) -> Person:
@@ -347,7 +361,7 @@ def store_persons(
     us_names = [v for i in sorted(us) for v in (people[i].name, *people[i].aliases) if v.strip()]
     for i, p in enumerate(people):
         if i in us:
-            _forget_us_person(session, p, text, unclaimed)
+            _forget_us_person(session, p, text, unclaimed, cite(None).document_id)
             log.info("person not stored: reported U.S. person")  # never log the name
             continue
         if p.reported_minor or clean_value(p.name, 256) is None:

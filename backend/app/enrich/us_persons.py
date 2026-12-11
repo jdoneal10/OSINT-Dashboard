@@ -36,8 +36,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.db.models import Claim as SourceClaim
 from app.db.models import (
+    Annotation,
     ClusterAssessment,
     Document,
     Event,
@@ -48,6 +48,7 @@ from app.db.models import (
     PersonOrganization,
     event_documents,
 )
+from app.db.models import Claim as SourceClaim
 from app.enrich import identity
 from app.enrich.person_guard import PLACEHOLDERS
 from app.reference.normalize import normalize_alias
@@ -81,7 +82,30 @@ NATIONALITIES = {
     "argentina": "ARG", "argentine": "ARG", "argentino": "ARG",
     "nigeria": "NGA", "nigerian": "NGA", "morocco": "MAR", "moroccan": "MAR",
     "dominican republic": "DOM", "dominican": "DOM", "dominicano": "DOM",
+    "puerto rico": "USA", "puerto rican": "USA", "puertorriqueno": "USA",
+    "puertorriquena": "USA", "american citizen": "USA",
 }  # fmt: skip
+# Values that report no nationality at all.
+_NO_NATIONALITY = frozenset({
+    "", "unknown", "not stated", "not reported", "not specified", "unspecified", "unreported",
+    "none", "n a", "na", "desconocida", "desconocido", "no especificada", "no especificado",
+    "sin especificar", "no reportada", "stateless",
+})  # fmt: skip
+# Wording that reports U.S. citizenship or residence anywhere in a value ("U.S. permanent
+# resident", "Mexican-American", "EE. UU."), matched as whole words after normalizing.
+_US_WORDS = (
+    "u s", "us", "usa", "u s a", "united states", "united states of america", "america",
+    "american", "americano", "americana", "estados unidos", "ee uu", "eeuu", "estadounidense",
+    "norteamericano", "norteamericana", "north american", "puerto rico", "puerto rican",
+    "puertorriqueno", "puertorriquena",
+)  # fmt: skip
+_NOT_US = ("latin american", "south american", "central american", "latinoamericano",
+           "latinoamericana")  # fmt: skip
+# Words around a nationality that do not change it ("U.S. citizen", "Mexican national").
+_QUALIFIERS = frozenset({
+    "citizen", "citizens", "national", "nationals", "born", "origin", "descent", "dual",
+    "nationality", "ciudadano", "ciudadana", "naturalized",
+})  # fmt: skip
 _NOUNS = "|".join(re.escape(n) for n in sorted({*ROLE_NOUNS.values(), "person"}, key=len)[::-1])
 _ROLE = rf"U\.S\.(?: citizen)? (?:{_NOUNS})"
 _PHRASE = rf"(?:an?|the) {_ROLE}"
@@ -110,18 +134,50 @@ def nationality_code(value: str | None) -> str | None:
     return NATIONALITIES.get(normalize_alias(head))
 
 
+def _says_us(text: str) -> bool:
+    """Normalized ``text`` reports U.S. citizenship or residence somewhere in it."""
+    padded = f" {text} "
+    for phrase in _NOT_US:
+        padded = padded.replace(f" {phrase} ", " ")
+    return any(f" {w} " in padded for w in _US_WORDS)
+
+
+def nationality_codes(value: str | None) -> set[str]:
+    """Every nationality ``value`` reports: "USA" wherever U.S. wording appears, a code for a
+    listed one, "OTHER" for any other stated nationality ("Peruvian"), nothing for "unknown"
+    or "N/A". "Mexico and United States" and "Mexican-American" give both, so a dual national
+    with U.S. citizenship reads as a U.S. citizen. Reading doubtful wording as U.S. keeps the
+    error on the side of not storing a U.S. person."""
+    whole = normalize_alias(value or "")
+    if whole in _NO_NATIONALITY:
+        return set()
+    out = {"USA"} if _says_us(whole) else set()
+    for part in re.split(r" and |,| y |/|;|\(|\)|-", (value or "").lower()):
+        words = [w for w in normalize_alias(part).split() if w not in _QUALIFIERS]
+        key = " ".join(words)
+        if key in _NO_NATIONALITY:
+            continue
+        code = NATIONALITIES.get(key)
+        if code is not None:
+            out.add(code)
+        elif not _says_us(key):
+            out.add("OTHER")
+    return out
+
+
 def us_citizen(nationality: str | None) -> bool:
-    return nationality_code(nationality) == "USA"
+    return "USA" in nationality_codes(nationality)
 
 
 def foreign_national(nationality: str | None) -> bool:
-    """A known non-U.S. nationality ("Mexican"); unknown values are not foreign."""
-    return nationality_code(nationality) not in (None, "USA")
+    """A stated nationality that is not U.S. ("Mexican", "Peruvian")."""
+    codes = nationality_codes(nationality)
+    return bool(codes) and "USA" not in codes
 
 
 def foreign_only(nationalities: Iterable[str]) -> bool:
     """Some foreign nationality reported, and no U.S. one."""
-    codes = {nationality_code(v) for v in nationalities} - {None}
+    codes = {c for v in nationalities for c in nationality_codes(v)}
     return bool(codes) and "USA" not in codes
 
 
@@ -347,7 +403,18 @@ def plan(
     if presume is None:
         presume = get_settings().us_person_presumed_from_location
     ids = identity.load(session)
-    roots = sorted({ids.root_of[p.id] for p in ids.people.values() if p.us_person})
+    citizens = {
+        pid
+        for pid, value in session.execute(
+            select(PersonAttribute.person_id, PersonAttribute.value).where(
+                PersonAttribute.attribute == "nationality"
+            )
+        )
+        if us_citizen(value) and pid in ids.people
+    }
+    roots = sorted(
+        {ids.root_of[p.id] for p in ids.people.values() if p.us_person or p.id in citizens}
+    )
     flagged = sorted(m for r in roots for m in ids.groups[r])
     roles, nationality, aliases = _identity_facts(session, flagged)
     out = Purge()
@@ -436,8 +503,59 @@ def apply(session: Session, purge: Purge) -> None:
     if purge.labels:
         session.execute(delete(Label).where(Label.id.in_(purge.labels)))
     if purge.records:  # claims, merges and "not the same" decisions cascade
+        clear_namesake_flags(session, purge.records)
         session.execute(delete(Person).where(Person.id.in_(purge.records)))
     session.flush()
+
+
+# The owner's review flag on a stored record that a U.S.-person report matched by full name only
+# (a namesake, perhaps): an annotation holding the report's document id, never the name.
+NAMESAKE = "U.S.-person namesake: document "
+
+
+def flag_namesake(session: Session, person_id: int, document_id: int) -> None:
+    """Flag ``person_id`` for the owner: a report in ``document_id`` names a U.S. person with
+    the same full name. The record stays; the owner decides whether it is that person."""
+    body = f"{NAMESAKE}{document_id}"
+    exists = session.scalar(
+        select(Annotation.id).where(
+            Annotation.target_table == "persons",
+            Annotation.target_id == person_id,
+            Annotation.body == body,
+        )
+    )
+    if exists is None:
+        session.add(Annotation(target_table="persons", target_id=person_id, body=body))
+        session.flush()
+
+
+def namesake_flags(session: Session, records: Iterable[int]) -> dict[int, list[int]]:
+    """Record id -> the documents whose U.S.-person report matched it by name only."""
+    out: dict[int, list[int]] = defaultdict(list)
+    for target, body in session.execute(
+        select(Annotation.target_id, Annotation.body)
+        .where(
+            Annotation.target_table == "persons",
+            Annotation.target_id.in_(list(records)),
+            Annotation.body.startswith(NAMESAKE),
+        )
+        .order_by(Annotation.id)
+    ):
+        doc = body.removeprefix(NAMESAKE)
+        if doc.isdigit():
+            out[int(target)].append(int(doc))
+    return dict(out)
+
+
+def clear_namesake_flags(session: Session, records: Iterable[int]) -> None:
+    """Remove the flags (the owner judged it a namesake, or the record is deleted)."""
+    session.execute(
+        delete(Annotation).where(
+            Annotation.target_table == "persons",
+            Annotation.target_id.in_(list(records)),
+            Annotation.body.startswith(NAMESAKE),
+        )
+    )
 
 
 def delete_identity(session: Session, person_id: int) -> list[int]:
@@ -452,6 +570,7 @@ def delete_identity(session: Session, person_id: int) -> list[int]:
     session.execute(
         delete(Label).where(Label.target_table == "persons", Label.target_id.in_(records))
     )
+    clear_namesake_flags(session, records)
     session.execute(delete(Person).where(Person.id.in_(records)))
     session.flush()
     return records

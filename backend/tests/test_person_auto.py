@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models import (
+    Annotation,
     Document,
     Event,
     Label,
@@ -225,7 +226,37 @@ def test_foreign_only() -> None:
     assert us_persons.foreign_only(["Mexican", "Mexico"])
     assert not us_persons.foreign_only(["Mexican", "American"])  # dual: a U.S. person
     assert not us_persons.foreign_only([])
-    assert not us_persons.foreign_only(["Martian"])
+    assert us_persons.foreign_only(["Peruvian"])  # any stated non-U.S. nationality is foreign
+    assert not us_persons.foreign_only(["unknown"])
+
+
+@pytest.mark.parametrize(
+    ("value", "us", "foreign"),
+    [
+        ("Peruvian", False, True),
+        ("Italian national", False, True),
+        ("U.S. citizen", True, False),
+        ("Puerto Rican", True, False),
+        ("Mexico and United States", True, False),  # dual: a U.S. person
+        ("United States (Dominican-born)", True, False),
+        ("Estados Unidos", True, False),
+        ("EE. UU.", True, False),
+        ("United States of America", True, False),
+        ("Mexican-American", True, False),
+        ("U.S. permanent resident", True, False),  # residence makes a U.S. person too
+        ("dual U.S.-Mexican", True, False),
+        ("americano", True, False),
+        ("Latin American", False, True),
+        ("Mexico, Spain", False, True),
+        ("unknown", False, False),
+        ("N/A", False, False),
+        ("not reported", False, False),
+        (None, False, False),
+    ],
+)
+def test_us_citizen_and_foreign_national(value: str | None, us: bool, foreign: bool) -> None:
+    assert us_persons.us_citizen(value) is us
+    assert us_persons.foreign_national(value) is foreign
 
 
 @pytest.mark.parametrize(
@@ -286,20 +317,61 @@ def test_role_phrases() -> None:
     assert us_persons.role_phrase(None) == "a U.S. person"
 
 
-def test_a_us_person_report_deletes_the_stored_identity(
+def test_a_name_only_match_is_flagged_for_review_not_deleted(
+    client: Any,
     seeded: Session,
     docs: list[int],  # noqa: F811
 ) -> None:
+    """Another document's U.S. person may be a namesake: the stored identity stays, flagged."""
     extract_doc(seeded, docs[0], _person(FULL, organization=ORG))
     extract_doc(seeded, docs[1], _person(MASKED, aliases=["El Grillo"]))
     full, masked = (p.id for p in people(seeded))
     identity.merge(seeded, [masked], full)
-    seeded.add(Label(document_id=docs[0], target_table="persons", target_id=full,
-                     verdict="correct"))  # fmt: skip
     seeded.commit()
     extract_doc(seeded, docs[2], _person(FULL, us_nexus=True))
-    assert people(seeded) == []  # the whole identity, and the owner's label on it
+    assert [p.id for p in people(seeded)] == [full, masked]  # nothing deleted, nothing added
+    assert us_persons.namesake_flags(seeded, [full, masked]) == {full: [docs[2]]}
+
+    shown = client.get(f"/persons/{masked}").json()
+    assert shown["namesake_review"] == [docs[2]]
+    listed = {p["id"]: p for p in client.get("/persons").json()["items"]}
+    assert listed[full]["namesake_review"] == [docs[2]]
+    assert person_automerge.facts(seeded, identity.load(seeded)).excluded[full] == (
+        "U.S.-person namesake review"
+    )
+    # The owner judges it a namesake: the flag goes, the record stays.
+    assert client.delete(f"/persons/{full}/namesake-review").json()["namesake_review"] == []
+    seeded.expire_all()
+    assert us_persons.namesake_flags(seeded, [full, masked]) == {}
+    assert len(people(seeded)) == 2
+
+
+def test_deleting_a_flagged_record_removes_its_flag(
+    client: Any,
+    seeded: Session,
+    docs: list[int],  # noqa: F811
+) -> None:
+    extract_doc(seeded, docs[0], _person(FULL, organization=ORG))
+    extract_doc(seeded, docs[1], _person(FULL, us_nexus=True))
+    (person,) = people(seeded)
+    assert client.delete(f"/persons/{person.id}").status_code == 204
+    seeded.expire_all()
+    assert seeded.scalars(select(Annotation)).all() == []
+
+
+def test_the_same_documents_record_is_deleted_when_re_extraction_reports_a_us_person(
+    seeded: Session,
+    docs: list[int],  # noqa: F811
+) -> None:
+    extract_doc(seeded, docs[0], _person(FULL, organization=ORG))
+    (person,) = people(seeded)
+    seeded.add(Label(document_id=docs[0], target_table="persons", target_id=person.id,
+                     verdict="correct"))  # fmt: skip
+    seeded.commit()
+    extract_doc(seeded, docs[0], _person(FULL, organization=ORG, us_nexus=True))  # re-extraction
+    assert people(seeded) == []  # this article's own record, and the owner's label on it
     assert seeded.scalars(select(Label)).all() == []
+    assert seeded.scalars(select(Annotation)).all() == []
 
 
 def test_a_foreign_national_in_us_custody_is_kept(
@@ -310,6 +382,38 @@ def test_a_foreign_national_in_us_custody_is_kept(
     extract_doc(seeded, docs[1], _person(FULL, us_nexus=True))  # "held in Texas"
     (person,) = people(seeded)
     assert (person.display_name, person.us_person) == (FULL, False)
+
+
+def test_a_reported_us_nationality_is_never_stored_without_the_nexus_flag(
+    seeded: Session,
+    docs: list[int],  # noqa: F811
+) -> None:
+    extract_doc(seeded, docs[0], _person(FULL, nationality="United States"))  # us_nexus false
+    assert people(seeded) == []
+
+
+def test_an_unlisted_foreign_nationality_in_us_custody_is_kept(
+    seeded: Session,
+    docs: list[int],  # noqa: F811
+) -> None:
+    extract_doc(seeded, docs[0], _person(FULL, nationality="Peruvian", us_nexus=True))
+    (person,) = people(seeded)
+    assert (person.display_name, person.us_person) == (FULL, False)
+
+
+def test_purge_deletes_an_unflagged_record_reporting_us_nationality(
+    seeded: Session,
+    docs: list[int],  # noqa: F811
+) -> None:
+    extract_doc(seeded, docs[0], _person(FULL, nationality="Peruvian"))
+    (person,) = people(seeded)
+    peruvian = seeded.scalars(
+        select(PersonAttribute).where(PersonAttribute.attribute == "nationality")
+    ).one()
+    peruvian.value = "Peru and United States"  # a later report: dual national
+    seeded.commit()
+    purge = us_persons.plan(seeded)
+    assert purge.records == [person.id]  # dual national: a U.S. person, flag or not
 
 
 @pytest.fixture

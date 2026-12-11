@@ -333,6 +333,10 @@ export function usePersonMutations() {
       onSuccess: refresh,
     }),
     remove: useMutation({ mutationFn: (id: number) => api.deletePerson(id), onSuccess: refresh }),
+    dismissNamesake: useMutation({
+      mutationFn: (id: number) => api.dismissNamesake(id),
+      onSuccess: refresh,
+    }),
   }
 }
 

@@ -605,6 +605,9 @@ export interface PersonSummary {
   last_reported_on: string | null
   us_person: boolean
   disputed: boolean
+  /** Documents whose U.S.-person report matches this record's full name only: is it a
+   * namesake? The owner decides (ADR 0013 amendment 3). */
+  namesake_review?: number[]
 }
 
 export interface PersonPage {

@@ -109,6 +109,7 @@ export default function PersonsPage() {
                         <span className="text-ink-500 ml-2">{p.n_records} records merged</span>
                       )}
                       {p.disputed && <Chip tone="rose">disputed</Chip>}
+                      {(p.namesake_review ?? []).length > 0 && <Chip tone="amber">review</Chip>}
                       {p.us_person && <Chip tone="amber">U.S. person</Chip>}
                     </td>
                     <td className="text-ink-300 py-1.5 pr-3">

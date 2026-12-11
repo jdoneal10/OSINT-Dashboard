@@ -36,7 +36,7 @@ from app.db.models import (
     Source,
 )
 from app.db.session import get_session
-from app.enrich import identity
+from app.enrich import identity, us_persons
 from app.enrich.identity import Identities, MergeError
 from app.reference.normalize import normalize_alias
 
@@ -79,6 +79,10 @@ class PersonSummary(BaseModel):
     last_reported_on: dt.date | None
     us_person: bool
     disputed: bool
+    namesake_review: list[int] = Field(
+        default_factory=list,
+        description="documents whose U.S.-person report matches this name only; owner decides",
+    )
 
 
 class PersonPage(BaseModel):
@@ -171,6 +175,9 @@ def _summaries(session: Session, ids: Identities, roots: list[int]) -> list[Pers
         docs[root].add((a.document_id, a.designation_id))
         outlets[root].add(a.source_id)
         last[root] = max(last.get(root, a.reported_on), a.reported_on)
+    review: dict[int, list[int]] = defaultdict(list)
+    for pid, flagged_docs in us_persons.namesake_flags(session, records).items():
+        review[root_of[pid]] += [d for d in flagged_docs if d not in review[root_of[pid]]]
     orgs: dict[int, set[str]] = defaultdict(set)
     for pid, name in session.execute(
         select(PersonOrganization.person_id, Actor.canonical_name)
@@ -191,6 +198,7 @@ def _summaries(session: Session, ids: Identities, roots: list[int]) -> list[Pers
             last_reported_on=last.get(r),
             us_person=ids.us_person(r),
             disputed=ids.disputed(r),
+            namesake_review=review[r],
         )
         for r in roots
     ]
@@ -463,6 +471,18 @@ def set_dispute(person_id: int, body: DisputeIn, session: DB) -> PersonSummary:
 def delete_person(person_id: int, session: DB) -> Response:
     """Owner control: delete an identity: every linked record, claim and link (cascade)."""
     ids, root = _get(session, person_id, include_us_persons=True)
+    us_persons.clear_namesake_flags(session, ids.groups[root])
     session.execute(delete(Person).where(Person.id.in_(ids.groups[root])))
     session.commit()
     return Response(status_code=204)
+
+
+@router.delete("/{person_id}/namesake-review", response_model=PersonSummary)
+def dismiss_namesake_review(person_id: int, session: DB) -> PersonSummary:
+    """Owner decision: the U.S.-person report names someone else, so the flag is removed.
+    (If it is this person, the owner deletes the record instead: U.S. persons are not kept.)"""
+    ids, root = _get(session, person_id, include_us_persons=True)
+    us_persons.clear_namesake_flags(session, ids.groups[root])
+    session.commit()
+    (summary,) = _summaries(session, identity.load(session), [root])
+    return summary

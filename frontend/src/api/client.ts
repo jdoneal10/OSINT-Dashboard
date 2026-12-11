@@ -168,6 +168,8 @@ export const api = {
     sendJson<undefined>('POST', '/persons/distinctions', body),
   clearDistinct: (id: number) => sendJson<undefined>('DELETE', `/persons/distinctions/${id}`),
   deletePerson: (id: number) => sendJson<undefined>('DELETE', `/persons/${id}`),
+  dismissNamesake: (id: number) =>
+    sendJson<PersonSummary>('DELETE', `/persons/${id}/namesake-review`),
   eventTimeseries: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<MonthCount[]>(`/events/timeseries${toQuery(params)}`, init),
   acledWeekly: (params: Record<string, unknown>, init?: RequestInit) =>

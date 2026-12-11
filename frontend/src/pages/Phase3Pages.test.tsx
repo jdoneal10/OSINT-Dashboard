@@ -391,6 +391,20 @@ describe('People', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/persons'))
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true)
   })
+
+  it('flags a possible U.S.-person namesake and lets the owner dismiss it', async () => {
+    const { fetchMock } = renderAt('/persons/5', {
+      '/persons/5': { ...person, namesake_review: [77] },
+      '/persons/5/namesake-review': { ...person, namesake_review: [] },
+    })
+    expect(await screen.findByText(/may be a namesake/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'document 77' })).toHaveAttribute('href', '/news/77')
+    fireEvent.click(screen.getByRole('button', { name: 'Not the same person: dismiss' }))
+    await waitFor(() => {
+      const del = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')
+      expect(del?.[0]).toContain('/persons/5/namesake-review')
+    })
+  })
 })
 
 describe('Person labeling', () => {

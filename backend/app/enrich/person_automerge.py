@@ -29,7 +29,8 @@ Confidence:
   alias, the same organization, and the same incident, place or fortnight;
 - low: any other match, and any pair with a conflict. Low pairs stay on the review page.
 
-Never merged automatically: disputed records, U.S. persons, records the owner marked "not
+Never merged automatically: disputed records, U.S. persons, records flagged for U.S.-person
+namesake review (``app.enrich.us_persons.flag_namesake``), records the owner marked "not
 the same person" or whose merge the owner undid, two records named separately in one
 article, and any group whose members are not all compatible (a chain A~B~C never joins two
 people that conflict).
@@ -56,8 +57,8 @@ from app.analytics import person_matches
 from app.analytics.person_matches import NEAR_DAYS, Profile, is_nickname, masked, names_agree
 from app.db.models import Event, PersonAttribute, PersonEvent, PersonMerge
 from app.enrich import identity
-from app.enrich.persons import name_key, name_words
-from app.enrich.us_persons import nationality_code
+from app.enrich.persons import alias_forms, name_key, name_words
+from app.enrich.us_persons import namesake_flags, nationality_code
 
 log = logging.getLogger(__name__)
 RULES = "automerge-v1"
@@ -126,11 +127,14 @@ def facts(session: Session, ids: identity.Identities) -> Facts:
         if cluster is not None:
             clusters[ids.root_of[pid]].add(cluster)
     excluded: dict[int, str] = {}
+    flagged = {ids.root_of[r] for r in namesake_flags(session, ids.people) if r in ids.root_of}
     for root in ids.groups:
         if ids.us_person(root):
             excluded[root] = "U.S. person"
         elif ids.disputed(root):
             excluded[root] = "disputed"
+        elif root in flagged:
+            excluded[root] = "U.S.-person namesake review"
     undone = set()
     for m in session.scalars(select(PersonMerge).where(PersonMerge.undone_by == "owner")):
         if m.member_id in ids.root_of and m.into_id in ids.root_of:
@@ -228,6 +232,26 @@ def _blocked(a: int, b: int, prof: dict[int, Profile], fa: Facts, ids: identity.
     return ""
 
 
+def candidates(prof: dict[int, Profile]) -> list[tuple[int, int]]:
+    """The pairs ``assess`` can match, without comparing every pair: every name criterion
+    needs a shared name word, except a nickname, which is one record's name among the other's
+    aliases."""
+    by_word: dict[str, set[int]] = defaultdict(set)
+    by_alias: dict[str, set[int]] = defaultdict(set)
+    for root, p in prof.items():
+        for name in p.names:
+            for word in name_words(name):
+                by_word[word].add(root)
+        for alias in p.aliases:
+            by_alias[alias].add(root)
+    pairs = {pair for roots in by_word.values() for pair in combinations(sorted(roots), 2)}
+    for root, p in prof.items():
+        for name in p.names:
+            for form in alias_forms(name):
+                pairs |= {(min(root, o), max(root, o)) for o in by_alias.get(form, ()) if o != root}
+    return sorted(pairs)
+
+
 def plan(session: Session, ids: identity.Identities | None = None) -> Plan:
     """The merges the rules would make now. Writes nothing."""
     ids = ids or identity.load(session)
@@ -238,7 +262,7 @@ def plan(session: Session, ids: identity.Identities | None = None) -> Plan:
     fa = facts(session, ids)
     held: dict[str, int] = defaultdict(int)
     edges: list[tuple[int, int, Assessment]] = []
-    for a, b in combinations(sorted(prof), 2):
+    for a, b in candidates(prof):
         found = assess(prof[a], prof[b], fa)
         if found is None:
             continue
