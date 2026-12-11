@@ -2,7 +2,8 @@
 
     dedupe -> local filter (Ollama) -> collect batches -> extract (Haiku; a backlog goes to the
     Batch API) -> ACLED grid pass (Haiku; ADR 0014) -> ACLED UxS pass (Haiku; ADR 0009
-    amendment 1) -> cluster -> Admiralty -> seizure groups (ADR 0017) -> analyze (Sonnet)
+    amendment 1) -> cluster -> Admiralty -> persons (U.S. persons deleted, automatic merges;
+    ADR 0013 amendment 3) -> seizure groups (ADR 0017) -> analyze (Sonnet)
 
 Each stage records an ``ingest_runs`` row (job ``pipeline-<stage>``). A stage that cannot run
 (Ollama down, budget paused) is logged and the later stages still run on whatever is ready.
@@ -29,7 +30,9 @@ from app.enrich import (
     dedupe,
     extract,
     local_filter,
+    person_automerge,
     seizure_groups,
+    us_persons,
 )
 from app.enrich.llm.client import BudgetPausedError
 from app.ingest.runs import ingest_run
@@ -49,6 +52,15 @@ def _cluster() -> dict[str, Any]:
         return counts
 
 
+def _persons() -> dict[str, Any]:
+    """Delete any stored U.S. person, then merge records that are one person (local only)."""
+    if not get_settings().person_auto_pass:
+        return {"skipped": "person_auto_pass is off"}
+    with session_factory()() as session, session.begin():
+        purge = us_persons.run(apply_changes=True, session=session)
+        return {"us_person_records_deleted": len(purge.records)} | person_automerge.run(session)
+
+
 STAGES: dict[str, Callable[[], dict[str, Any]]] = {
     "dedupe": _dedupe,
     "filter": local_filter.run_filter,
@@ -57,6 +69,7 @@ STAGES: dict[str, Callable[[], dict[str, Any]]] = {
     "grid": acled_grid.run_grid,
     "uxs": acled_uxs.run_uxs,
     "cluster": _cluster,
+    "persons": _persons,
     "seizures": seizure_groups.run_groups,
     "analyze": analyze.run_analyze,
 }

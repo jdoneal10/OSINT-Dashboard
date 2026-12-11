@@ -6,7 +6,10 @@ applied here, after the prompt's own rules:
 
 - people the text reports as minors are dropped;
 - names, aliases and titles that look like contact or ID details are dropped;
-- a reported U.S. nexus sets ``us_person`` (hidden by default in views and search);
+- a U.S. person (reported U.S. citizen, resident or in the United States, unless only a
+  foreign nationality is reported, here or on the record the report matches) is never stored;
+  a stored record this report identifies is deleted with its claims, links and labels, and
+  quotes naming them are withheld (ADR 0013 amendment 3; ``app.enrich.us_persons``);
 - names and aliases the cited text does not contain are not stored, and family details and
   third-party names are kept out of titles and quotes (``app.enrich.person_guard``);
 - matching is conservative: only an exact normalized full name of three or more name words
@@ -32,6 +35,7 @@ from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.db.models import (
     Document,
     Person,
@@ -40,7 +44,7 @@ from app.db.models import (
     PersonOrganization,
     Source,
 )
-from app.enrich import identity, person_guard
+from app.enrich import identity, person_guard, us_persons
 from app.enrich.admiralty import credibility
 from app.ingest.publication import published_day
 from app.reference.normalize import normalize_alias
@@ -71,7 +75,7 @@ class PersonLike(Protocol):
     @property
     def nationality(self) -> str | None: ...
     @property
-    def us_nexus(self) -> bool: ...
+    def us_nexus(self) -> bool: ...  # reported U.S. citizen, resident or U.S.-located
     @property
     def reported_minor(self) -> bool: ...
     @property
@@ -236,9 +240,63 @@ def _by_key(session: Session, key: str) -> Person | None:
     return people[0] if people else None
 
 
-def _person(
-    session: Session, name: str, aliases: Sequence[str], us_nexus: bool, prior: list[Prior]
-) -> Person:
+def _stored_match(
+    session: Session, p: PersonLike, text: str, prior: Sequence[Prior]
+) -> tuple[Prior | None, int | None]:
+    """The stored record this report would join: the one this document gave the person
+    before, or else the record with the same full name."""
+    aliases = [a for a in p.aliases if clean_value(a) and person_guard.in_text(a, text)]
+    name = person_guard.supported_name(p.name, text, aliases) or p.name
+    if (before := _previous(name, aliases, prior)) is not None:
+        return before, before.person_id
+    if (key := name_key(name)) is not None and (match := _by_key(session, key)) is not None:
+        return None, match.id
+    return None, None
+
+
+def _us_reports(
+    session: Session, people: Sequence[PersonLike], text: str, prior: Sequence[Prior]
+) -> dict[int, bool]:
+    """People the text ties to the United States who are not reported foreign nationals, here
+    or on the stored record the report would join: index -> True if a U.S. nationality is
+    reported, False if U.S. person status rests on the presumption alone."""
+    out = {}
+    for i, p in enumerate(people):
+        if not p.us_nexus or us_persons.foreign_national(p.nationality):
+            continue
+        reported = [p.nationality] if p.nationality else []
+        if not reported:
+            _, match = _stored_match(session, p, text, prior)
+            reported = us_persons.identity_nationalities(session, match) if match else []
+            if us_persons.foreign_only(reported):
+                continue
+        out[i] = any(us_persons.us_citizen(v) for v in reported)
+    return out
+
+
+def us_person_indices(
+    session: Session, people: Sequence[PersonLike], text: str, prior: Sequence[Prior] = ()
+) -> set[int]:
+    """Which of ``people`` are U.S. persons, never stored or named (ADR 0013 amendment 3).
+
+    A reported U.S. nationality always counts; a reported U.S. nexus with no nationality
+    counts while ``us_person_presumed_from_location`` is on (the owner's choice).
+    """
+    presume = get_settings().us_person_presumed_from_location
+    return {i for i, us in _us_reports(session, people, text, prior).items() if us or presume}
+
+
+def _forget_us_person(session: Session, p: PersonLike, text: str, prior: list[Prior]) -> None:
+    """Delete the stored identity this report shows to be a U.S. person, if there is one."""
+    before, target = _stored_match(session, p, text, prior)
+    if before is not None:
+        prior.remove(before)
+    if target is not None:
+        gone = set(us_persons.delete_identity(session, target))
+        prior[:] = [q for q in prior if q.person_id not in gone]
+
+
+def _person(session: Session, name: str, aliases: Sequence[str], prior: list[Prior]) -> Person:
     key = name_key(name)
     person = None
     if (before := _previous(name, aliases, prior)) is not None:
@@ -252,8 +310,6 @@ def _person(
         person = Person(display_name=name, name_key=key)
         session.add(person)
         session.flush()
-    if us_nexus:
-        person.us_person = True
     return person
 
 
@@ -277,9 +333,23 @@ def store_persons(
     stored."""
     stored = 0
     unclaimed = list(prior)
-    # People a quote may name: those listed here, never someone dropped as a minor.
-    listed = [v for p in people if not p.reported_minor for v in (p.name, *p.aliases)]
+    reports = _us_reports(session, people, text, prior)
+    presume = get_settings().us_person_presumed_from_location
+    us = {i for i, reported in reports.items() if reported or presume}
+    held = set(reports) - us  # no nationality, presumption off: stored hidden, not deleted
+    # People a quote may name: those stored here, never a minor or a U.S. person.
+    listed = [
+        v
+        for i, p in enumerate(people)
+        if not (p.reported_minor or i in us)
+        for v in (p.name, *p.aliases)
+    ]
+    us_names = [v for i in sorted(us) for v in (people[i].name, *people[i].aliases) if v.strip()]
     for i, p in enumerate(people):
+        if i in us:
+            _forget_us_person(session, p, text, unclaimed)
+            log.info("person not stored: reported U.S. person")  # never log the name
+            continue
         if p.reported_minor or clean_value(p.name, 256) is None:
             continue
         aliases = [a for a in p.aliases if clean_value(a) and person_guard.in_text(a, text)]
@@ -287,8 +357,13 @@ def store_persons(
         if name is None:
             log.warning("person not stored: name not in the cited text")  # never log the name
             continue
-        person = _person(session, name, aliases, p.us_nexus, unclaimed)
-        c = cite(person_guard.safe_quote(p.evidence, listed)).row() | {"person_id": person.id}
+        person = _person(session, name, aliases, unclaimed)
+        if i in held:
+            person.us_person = True
+        quote = person_guard.safe_quote(p.evidence, listed)
+        if quote and any(person_guard.in_text(n, quote) for n in us_names):
+            quote = None
+        c = cite(quote).row() | {"person_id": person.id}
         _add(session, PersonAttribute, c | {"attribute": "role", "value": p.role})
         values: list[tuple[str, str | None]] = [("alias", a) for a in aliases]
         values += [("status", s) for s in p.statuses]

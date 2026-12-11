@@ -77,3 +77,67 @@ The list shows distinct outlets and, separately, articles. Outlets reprint one a
   - Quotes withheld: events 267902, 268273.
 - **Unchanged:** source titles, article text and URLs, which are the sources' own words; ACLED notes; raw model output in quarantine, which the API does not serve.
 - **Limit.** Patterns reduce the risk and do not prove absence.
+
+## Amendment 3 (2026-12-10): automatic merges; no records for U.S. persons
+
+- **Status:** the owner asked for both changes on 2026-12-10. On the same day they chose to keep the presumption ("Delete them"), and the U.S.-person deletion was applied to live data. The owner then approved the automatic merges, and 66 links were applied (11 at high confidence, 55 at moderate). The owner turned the pipeline step on the same day. The owner approved the hard rule 3 wording, and CLAUDE.md and PLAN.md (decision 25) were updated on the same day.
+- **Why:** reviewed merges (amendment 1) left most duplicates for the owner to tick one by one. The owner also wants no person record at all for a U.S. person, rather than a record hidden by default.
+
+### Automatic merges (`app/enrich/person_automerge.py`)
+- **Still a link.** A merge stays a link between records (amendment 1): nothing moves. Every claim keeps its record, citation, Admiralty grade and label, and every claim still shows the name its source published.
+- **Criteria.** Each pair of identities is compared on what all of their records report:
+  - names:
+    - the same full name (the match key);
+    - names that agree, where the shorter name includes a word past the fuller name's first two, so "José Antonio" is not taken for "José Antonio García Rodríguez";
+    - a partial name: a masked "José N", a single given name, or leading words only;
+    - a name that is the other record's nickname;
+  - context: the same alias, the same organization, the same incident (one event cluster), the same place within 3 days, or reports within 14 days;
+  - conflicts: different organizations, different nationalities, or different full names.
+- **Confidence.**
+  - High: the same full name with a shared alias, organization, incident or place; or names that agree with a shared alias and the same organization, incident or place.
+  - Moderate: the same full name alone; names that agree with a shared alias, or with the same organization and the same incident or place; a partial name or a nickname with a shared alias, the same organization, and the same incident, place or fortnight.
+  - Low: everything else, and any pair with a conflict.
+- **What merges.** Only moderate and high matches merge, and the rest stay on the review page. Groups form strongest match first. A record joins a group only if it is compatible with every member, so a chain A~B~C never joins two different people.
+- **Never merged:**
+  - disputed records;
+  - U.S. persons;
+  - records the owner marked "not the same person";
+  - records whose merge the owner undid;
+  - two records named separately in one article.
+- **Provenance (migration 0034).** `person_merges` records who decided (`owner`, `auto` or `relink`). An automatic merge also records its confidence, the criteria met, the record it matched and the rules version (`automerge-v1`). `undone_by` tells the owner's undo from a relink's. The person page shows this for each merged record.
+- **Undo.** Undoing an automatic merge, from the person page ("Split") or with `person_automerge split MERGE_ID`, also records "not the same person", so no later pass redoes it. `split` does the same for an owner merge.
+- **When it runs.** The pipeline's `persons` step runs after cluster on every pass: it deletes any stored U.S. person, then merges. `OSINT_PERSON_AUTO_PASS=false` turns it off.
+
+### U.S. persons (`app/enrich/us_persons.py`, `app/enrich/persons.py`)
+- **Who counts.** Extraction's `us_nexus` marks a person the text reports as a U.S. citizen or resident, or as in the United States. That person is a U.S. person unless a foreign nationality is reported and no U.S. one, in this report or on the stored record it would join. This follows EO 12333's presumption: someone in the United States is presumed a U.S. person unless known to be a foreign national. A Mexican national reported in U.S. custody is therefore not a U.S. person.
+- **Owner's choice: no nationality reported.** `us_person_presumed_from_location` decides what happens to a person reported in the United States with no nationality reported anywhere:
+  - on (default; the owner's choice on 2026-12-10): presumed a U.S. person and deleted;
+  - off: stored hidden as before (`us_person`), until a source reports a nationality.
+
+  The flag cannot tell citizenship or residence from mere location, and the stored data shows the cost. The 44 such records include well-known foreign nationals in U.S. custody, such as a cartel leader sentenced to life in the United States whose records carry no nationality.
+- **At extraction.** A U.S. person is not stored, and a stored identity that the report matches is deleted with its claims, links and the owner's labels on it. Their name never appears in the derived text: the summary, event descriptions and claim summaries describe them by role ("a U.S. citizen supplier", then "the U.S. citizen supplier"). A quote naming them is withheld whole, because a quote is never edited. Names are never logged.
+- **Stored records.** `python -m app.enrich.us_persons` (report only; `--apply` writes) does the following:
+  - deletes flagged identities with their claims, merges, "not the same" decisions and labels;
+  - unflags and keeps records whose only reported nationality is foreign;
+  - rewrites the model-written text derived from the documents that cite them. That covers summaries, event descriptions, claim summaries and cluster judgments. Event quotes are withheld, and changed events carry `attributes.us_person_described_by_role`.
+
+  The report never prints a U.S. person's name. It marks rewritten text that still holds a word of the name for the owner's review.
+- **What stays.** Documents, events, seizures and claims stay. Source titles and article text are unchanged, as published. Raw model output in quarantine is also unchanged, and the API does not serve it.
+- **Limits:**
+  - The rewriting is pattern-based. It replaces full names, aliases and later bare surnames. It leaves surnames inside place names, hyphenated names and group names ("Los ...").
+  - A deleted person reported again later without a U.S. nexus is stored again, because nothing about them is kept to recognize them.
+  - A bare surname that another person cited by the same text shares is left alone, since it may be theirs.
+  - The Sonnet analysis reads a document's title when it has no summary. A title naming a U.S. person can therefore reach a new cluster judgment.
+  - The database dumps in `data/raw/_backups/` (2026-11-22) still hold the U.S. person records of that date. Deleting them is the owner's decision.
+- **Applied 2026-12-10 before the review fixes.** The first purge withheld event quotes but not claim quotes or the quotes on other people's claims in the same articles, and the names are now gone. 33 of the 54 affected documents are known from their rewritten text, and they carry 120 quotes on the remaining people. Re-extracting those documents under the current code rebuilds every derived record without the names. This needs the worker restarted first, because the running worker still has the old code.
+
+### Dry run on live data (2026-12-10, nothing written)
+- **Merges:** 37 identities would absorb 66 records: 11 links at high confidence and 55 at moderate. 685 low matches with shared context stay for review. Not merged:
+  - 6 involving U.S. persons;
+  - 1 pair named in the same article;
+  - 4 that would join different full names.
+- **U.S. persons, presumption on:** 58 identities and 59 records deleted, with 297 attribute, 54 organization and 88 event claims and 4 owner labels. 29 foreign nationals are unflagged and kept. Text in 54 cited documents is rewritten: 28 summaries and 33 event descriptions, plus 20 event quotes withheld. 14 rewrites are marked for review.
+- **U.S. persons, presumption off:** 15 identities deleted (those with a reported U.S. nationality). 44 records stay hidden and 29 are unflagged. 5 summaries and 2 event descriptions are rewritten, and 4 quotes are withheld.
+
+### Follow-ups
+- **Prompt.** The next extraction prompt version should split `us_nexus` into citizenship or residence and location, so a reported location alone no longer stands in for U.S. person status. That belongs after `extract-v17` lands.

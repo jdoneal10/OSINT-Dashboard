@@ -8,12 +8,12 @@ import { Chip } from './PersonsPage'
 const BUTTON = 'rounded border px-2 py-1 disabled:cursor-not-allowed disabled:opacity-40'
 
 /**
- * Possible duplicate people for the owner to confirm (ADR 0013 amendment 1). Nothing merges
- * without a click here, and every merge can be undone from the person's page.
+ * Possible duplicate people for the owner to confirm (ADR 0013 amendment 1). Matches of
+ * moderate or high confidence merge automatically (amendment 3); the rest wait for a click
+ * here, and every merge can be undone from the person's page.
  */
 export default function MergeReviewPage() {
-  const [includeUs, setIncludeUs] = useState(false)
-  const { data, isPending, error } = useMergeSuggestions(includeUs)
+  const { data, isPending, error } = useMergeSuggestions(false)
   return (
     <div className="h-full overflow-y-auto px-6 py-4">
       <div className="mx-auto max-w-6xl space-y-4">
@@ -24,21 +24,13 @@ export default function MergeReviewPage() {
           <div className="mr-auto">
             <h1 className="text-ink-100 text-lg font-semibold">Review possible duplicates</h1>
             <p className="text-ink-500 max-w-3xl text-xs">
-              Suggestions only. Open the sources, tick the records that are the same person and
+              Suggestions only: matches of moderate or high confidence are merged automatically, and
+              these are the rest. Open the sources, tick the records that are the same person and
               choose whose name to show. Each record keeps its name as published, its citations and
               your labels. Any merge can be undone from the person&apos;s page. Outlets often
               reprint one another, so more records do not mean more confirmation.
             </p>
           </div>
-          <label className="text-ink-300 flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              className="accent-amber-500"
-              checked={includeUs}
-              onChange={(e) => setIncludeUs(e.target.checked)}
-            />
-            Include U.S. persons
-          </label>
         </header>
         {error && <p className="text-xs text-rose-300">Data unavailable: {error.message}</p>}
         {isPending && <p className="text-ink-500 text-xs">Loading…</p>}

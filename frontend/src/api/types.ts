@@ -644,6 +644,12 @@ export interface PersonRecord {
   /** Undo this to separate the record; null on the record whose name is shown. */
   merge_id: number | null
   into_id: number | null
+  /** Who linked it: the owner, the automatic pass (ADR 0013 amendment 3) or a relink. */
+  merged_by: 'owner' | 'auto' | 'relink' | null
+  confidence: 'high' | 'moderate' | null
+  /** What the records share, for an automatic merge. */
+  criteria: string[]
+  matched_with: number | null
 }
 
 export interface PersonDetail extends PersonSummary {

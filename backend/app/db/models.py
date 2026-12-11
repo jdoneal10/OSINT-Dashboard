@@ -837,11 +837,19 @@ class PersonEvent(PersonCitationMixin, TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(32))
 
 
+MERGE_DECIDERS = ("owner", "auto", "relink")
+MERGE_CONFIDENCES = ("high", "moderate")
+MERGE_UNDOERS = ("owner", "relink")
+
+
 class PersonMerge(TimestampMixin, Base):
-    """The owner's decision that record ``member_id`` is the same person as ``into_id``.
+    """A decision that record ``member_id`` is the same person as ``into_id``.
 
     Nothing moves: each record keeps its name, claims, citations and labels, and views read
     the linked records as one identity. Undoing sets ``undone_at`` (ADR 0013 amendment 1).
+    ``decided_by`` is the owner, the automatic pass (with its ``confidence`` and ``criteria``;
+    amendment 3) or re-extraction relinking an identity; ``undone_by`` tells the owner's undo
+    from a relink's.
     """
 
     __tablename__ = "person_merges"
@@ -851,6 +859,9 @@ class PersonMerge(TimestampMixin, Base):
             "uq_person_merges_active_member", "member_id", unique=True,
             postgresql_where=text("undone_at IS NULL"),
         ),
+        _check_in("decided_by", MERGE_DECIDERS, "decided_by"),
+        _check_in("confidence", MERGE_CONFIDENCES, "confidence"),  # NULL passes a CHECK
+        _check_in("undone_by", MERGE_UNDOERS, "undone_by"),
     )  # fmt: skip
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -858,6 +869,11 @@ class PersonMerge(TimestampMixin, Base):
     into_id: Mapped[int] = mapped_column(ForeignKey("persons.id", ondelete="CASCADE"), index=True)
     note: Mapped[str | None] = mapped_column(Text)
     undone_at: Mapped[dt.datetime | None] = mapped_column()
+    decided_by: Mapped[str] = mapped_column(String(8), default="owner", server_default="owner")
+    confidence: Mapped[str | None] = mapped_column(String(8))
+    # {"rules": version, "matched_with": record id, "criteria": [...]} for an automatic merge.
+    criteria: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    undone_by: Mapped[str | None] = mapped_column(String(8))
 
 
 class PersonDistinction(TimestampMixin, Base):

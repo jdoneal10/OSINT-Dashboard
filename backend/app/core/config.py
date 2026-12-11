@@ -54,6 +54,15 @@ class Settings(BaseSettings):
     llm_batch_threshold: int = 25
     llm_batch_max_requests: int = 2000
 
+    # ADR 0013 amendment 3: the pipeline's persons step deletes any stored U.S. person and
+    # merges person records that are one person with moderate or high confidence. The owner
+    # turned it on on 2026-12-10; OSINT_PERSON_AUTO_PASS=false turns it off.
+    person_auto_pass: bool = True
+    # ADR 0013 amendment 3, the owner's choice: a person reported in the United States with no
+    # nationality reported is presumed a U.S. person and not stored (EO 12333's presumption).
+    # False: such a record is stored hidden (us_person) until a source reports a nationality.
+    us_person_presumed_from_location: bool = True
+
     worker_heartbeat_minutes: int = 5
     scheduled_ingest: bool = True
     # ACLED coverage: 1 = six Mexican border states (Phase 1), 2 = all of Mexico (Phase 2).

@@ -1,13 +1,15 @@
 """Person records (hard rule 3; ADR 0008, ADR 0013).
 
 Every claim comes back with its citation: source, date, Admiralty grade and the document it
-came from, labeled "as reported". U.S. persons are excluded from lists, search and detail
-unless ``include_us_persons`` is set (the owner's EO 12333 boundary). The owner can mark a
-record disputed or delete it; deletion removes all of its claims and links.
+came from, labeled "as reported". U.S. persons are not stored (ADR 0013 amendment 3); a
+record still flagged ``us_person`` is excluded from lists, search and detail unless
+``include_us_persons`` is set, until the pipeline deletes it. The owner can mark a record
+disputed or delete it; deletion removes all of its claims and links.
 
-Records the owner merged read as one identity (ADR 0013 amendment 1): any record id resolves
-to it, it is hidden if any linked record is a U.S. person, every claim says which name that
-source used, and each merge can be undone.
+Merged records read as one identity (ADR 0013 amendments 1 and 3): any record id resolves to
+it, every claim says which name that source used, each link says who made it (the owner, the
+automatic pass with its confidence and criteria, or a relink after re-extraction), and each
+merge can be undone. Undoing an automatic merge also keeps the two records apart.
 """
 
 from __future__ import annotations
@@ -91,6 +93,10 @@ class Record(BaseModel):
     us_person: bool
     merge_id: int | None = Field(description="undo this to separate the record")
     into_id: int | None
+    merged_by: str | None = Field(default=None, description="owner, auto or relink")
+    confidence: str | None = Field(default=None, description="an automatic merge's confidence")
+    criteria: list[str] = Field(default_factory=list, description="what the records share")
+    matched_with: int | None = Field(default=None, description="the record it was matched to")
 
 
 class Distinction(BaseModel):
@@ -302,6 +308,7 @@ def merge_persons(body: MergeIn, session: DB) -> PersonSummary:
 
 @router.post("/merges/{merge_id}/undo", status_code=204)
 def undo_merge(merge_id: int, session: DB) -> Response:
+    """Owner decision: separate the record. An automatic merge is also kept apart from now on."""
     if identity.undo(session, merge_id) is None:
         raise HTTPException(404, "active merge not found")
     session.commit()
@@ -400,6 +407,7 @@ def get_person(person_id: int, session: DB, include_us_persons: bool = False) ->
             us_person=ids.people[m].us_person,
             merge_id=links[m].id if m in links else None,
             into_id=links[m].into_id if m in links else None,
+            **_basis(links.get(m)),
         )
         for m in sorted(members, key=lambda m: (m != root, m))
     ]
@@ -425,6 +433,18 @@ def get_person(person_id: int, session: DB, include_us_persons: bool = False) ->
         records=records,
         distinct_from=others,
     )
+
+
+def _basis(link: PersonMerge | None) -> dict[str, Any]:
+    if link is None:
+        return {}
+    basis = link.criteria or {}
+    return {
+        "merged_by": link.decided_by,
+        "confidence": link.confidence,
+        "criteria": list(basis.get("criteria", [])),
+        "matched_with": basis.get("matched_with"),
+    }
 
 
 @router.put("/{person_id}/dispute", response_model=PersonSummary)

@@ -36,8 +36,8 @@ export default function PersonPage() {
     return (
       <div className="space-y-2 p-6 text-xs">
         <p className="text-ink-300">
-          Person not found. Records reported as U.S. persons are hidden unless included from the
-          People list.
+          Person not found. It may have been deleted, or merged and then deleted. U.S. persons are
+          not stored.
         </p>
         <Link to="/persons" className="text-sky-400 hover:underline">
           ← People
@@ -83,7 +83,7 @@ export default function PersonPage() {
         )}
 
         {merged && (
-          <Panel title="Merged records" aside={`${data.records.length} merged by you`}>
+          <Panel title="Merged records" aside={`${data.records.length} records`}>
             <p className="text-ink-500 mb-2 text-xs">
               The heading uses the name published by {data.records[0].sources.join(', ')}. The other
               sources published only the names shown against them.
@@ -95,14 +95,25 @@ export default function PersonPage() {
                   <span className="text-ink-500">
                     #{r.id} · {r.sources.join(', ')}
                   </span>
+                  {r.merged_by === 'auto' && (
+                    <span className="text-ink-400 w-full">
+                      Merged automatically ({r.confidence} confidence
+                      {r.matched_with !== null && `, matched #${r.matched_with}`}):{' '}
+                      {r.criteria.join(', ')}
+                    </span>
+                  )}
                   {r.merge_id !== null && (
                     <button
                       className="ml-auto text-sky-400 hover:underline"
-                      aria-label={`Undo merge of record ${r.id}`}
+                      aria-label={
+                        r.merged_by === 'auto'
+                          ? `Split record ${r.id} and keep it apart`
+                          : `Undo merge of record ${r.id}`
+                      }
                       disabled={undo.isPending}
                       onClick={() => undo.mutate(r.merge_id as number)}
                     >
-                      Undo merge
+                      {r.merged_by === 'auto' ? 'Split' : 'Undo merge'}
                     </button>
                   )}
                 </li>

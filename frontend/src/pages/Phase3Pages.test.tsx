@@ -126,6 +126,10 @@ const person: PersonDetail = {
       us_person: false,
       merge_id: null,
       into_id: null,
+      merged_by: null,
+      confidence: null,
+      criteria: [],
+      matched_with: null,
     },
   ],
   distinct_from: [],
@@ -341,7 +345,7 @@ describe('Priority topics', () => {
 })
 
 describe('People', () => {
-  it('lists records with U.S. persons hidden unless the owner includes them', async () => {
+  it('lists records and never offers U.S. persons (ADR 0013 amendment 3)', async () => {
     const { fetchMock } = renderAt('/persons')
     expect(await screen.findByRole('link', { name: 'Ramón Sintético Pérez' })).toHaveAttribute(
       'href',
@@ -349,13 +353,8 @@ describe('People', () => {
     )
     const first = fetchMock.mock.calls.map(([u]) => String(u)).find((u) => u.includes('/persons'))
     expect(first).not.toContain('include_us_persons')
-    fireEvent.click(screen.getByLabelText('Include U.S. persons'))
-    expect(await screen.findByText(/hidden by default/)).toBeInTheDocument()
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(([u]) => String(u).includes('include_us_persons=true')),
-      ).toBe(true),
-    )
+    expect(screen.queryByLabelText('Include U.S. persons')).not.toBeInTheDocument()
+    expect(screen.getByText(/minors and U\.S\. persons are never recorded/)).toBeInTheDocument()
   })
 
   it('shows every claim as reported with its source, date and grade', async () => {
@@ -522,6 +521,10 @@ describe('Merge review', () => {
       us_person: false,
       merge_id: 31,
       into_id: 5,
+      merged_by: 'owner',
+      confidence: null,
+      criteria: [],
+      matched_with: null,
     }
     const { fetchMock } = renderAt('/persons/5', {
       '/persons/5': { ...person, n_records: 2, records: [...person.records, member] },
@@ -531,6 +534,31 @@ describe('Merge review', () => {
     expect(screen.getByRole('columnheader', { name: 'Named as' })).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText('Undo merge of record 6'))
     await waitFor(() => expect(posts(fetchMock, '/persons/merges/31/undo')).toHaveLength(1))
+  })
+
+  it('shows why an automatic merge was made and offers to split it', async () => {
+    const member = {
+      id: 6,
+      display_name: 'Ramón "N"',
+      sources: ['Agency B'],
+      us_person: false,
+      merge_id: 32,
+      into_id: 5,
+      merged_by: 'auto',
+      confidence: 'moderate',
+      criteria: ['partial name agrees', 'same alias', 'same organization'],
+      matched_with: 5,
+    }
+    const { fetchMock } = renderAt('/persons/5', {
+      '/persons/5': { ...person, n_records: 2, records: [...person.records, member] },
+      '/persons/merges': {},
+    })
+    expect(
+      await screen.findByText(/Merged automatically \(moderate confidence, matched #5\)/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/same alias, same organization/)).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('Split record 6 and keep it apart'))
+    await waitFor(() => expect(posts(fetchMock, '/persons/merges/32/undo')).toHaveLength(1))
   })
 })
 

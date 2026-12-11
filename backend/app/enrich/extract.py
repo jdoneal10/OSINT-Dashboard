@@ -23,7 +23,7 @@ import datetime as dt
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from decimal import Decimal
 from typing import Any, ClassVar, Literal, get_args
 
@@ -49,7 +49,7 @@ from app.db.models import (
     seizure_documents,
 )
 from app.db.session import session_factory
-from app.enrich import person_guard, persons, text_guard
+from app.enrich import person_guard, persons, text_guard, us_persons
 from app.enrich.actors import ActorIndex
 from app.enrich.geocode import area_names, geocode, in_aoi
 from app.enrich.llm import batch as llm_batch
@@ -887,11 +887,20 @@ def _actor_ids(
     return out
 
 
-def _named(ex: Extraction, text: str) -> tuple[list[str], dict[str, str]]:
-    """The people free text may name, and corrections for names the text does not contain."""
+def _named(
+    ex: Extraction, text: str, us: Container[int] = ()
+) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """The people free text may name, corrections for names the text does not contain, and
+    the U.S. persons (``ex.persons`` indices ``us``) it describes by role instead (ADR 0013
+    amendment 3)."""
     listed: list[str] = []
     renamed: dict[str, str] = {}
-    for p in ex.persons:
+    by_role: dict[str, str] = {}
+    for i, p in enumerate(ex.persons):
+        if i in us:
+            phrase = us_persons.role_phrase(p.role, p.nationality)
+            by_role |= {v: phrase for v in (p.name, *p.aliases) if v.strip()}
+            continue
         if p.reported_minor:
             continue
         aliases = [a for a in p.aliases if person_guard.in_text(a, text)]
@@ -899,7 +908,7 @@ def _named(ex: Extraction, text: str) -> tuple[list[str], dict[str, str]]:
             listed += [name, *aliases]
             if name != p.name:
                 renamed[p.name] = name
-    return listed, renamed
+    return listed, renamed, by_role
 
 
 def store_extraction(
@@ -928,12 +937,14 @@ def store_extraction(
     session.execute(delete(Claim).where(Claim.document_id == doc.id))
     prior = persons.prior_records(session, doc.id)
     persons.clear_document(session, doc.id)  # person_events also go with the events above
-    listed, renamed = _named(ex, shown_text(doc))
+    listed, renamed, by_role = _named(
+        ex, shown_text(doc), persons.us_person_indices(session, ex.persons, shown_text(doc), prior)
+    )
 
     def safe(value: str) -> str:
         for wrong, right in renamed.items():
             value = value.replace(wrong, right)
-        return text_guard.clean_text(value, listed)
+        return text_guard.clean_text(us_persons.describe_by_role(value, by_role, listed), listed)
 
     doc.translated_text = safe(ex.summary_en)
     for k, v in llm.items():
@@ -999,7 +1010,9 @@ def store_extraction(
                 "perpetrators": e.perpetrators,
                 "targets": e.targets,
                 "injured": e.injured,
-                "evidence": text_guard.clean_quote(e.evidence, listed),
+                "evidence": us_persons.withhold(
+                    text_guard.clean_quote(e.evidence, listed), by_role, listed
+                ),
                 "location": e.location.model_dump(),
                 "geocode_match": geo.matched if geo else None,
             },
@@ -1070,6 +1083,7 @@ def store_extraction(
     n_claims = store_claims(
         session, doc, source, ex.claims, listed=listed, safe=safe, actor_id=org_actor,
         model=model, tokens=tokens,
+        quote=lambda q: us_persons.withhold(q, by_role, listed),
     )  # fmt: skip
     return {"events": len(ex.events), "seizures": len(ex.seizures), "persons": n_persons,
             "claims": n_claims}  # fmt: skip
@@ -1177,8 +1191,11 @@ def store_claims(
     actor_id: Callable[[str], int | None],
     model: str,
     tokens: tuple[int, int],
+    quote: Callable[[str | None], str | None] = lambda q: q,
 ) -> int:
     """Store a document's claims, cited and graded, never as events (ADR 0016 §4).
+
+    ``quote`` withholds a quote that names a U.S. person (ADR 0013 amendment 3).
 
     A claim that ``claim_problem`` rejects is dropped and logged, not edited: rewording it
     could change who is said to have claimed what.
@@ -1204,7 +1221,7 @@ def store_claims(
                 cited_origin=claimant_role(c.cited_origin, listed) if c.cited_origin else None,
                 specificity=c.specificity,
                 actor_id=actor_id(c.organization) if c.organization else None,
-                evidence=person_guard.safe_quote(c.evidence, listed),
+                evidence=quote(person_guard.safe_quote(c.evidence, listed)),
                 reliability=citation.reliability,
                 credibility=citation.credibility,
                 llm_model=model,

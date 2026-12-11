@@ -76,14 +76,14 @@ def profiles(session: Session, ids: Identities) -> dict[int, Profile]:
         prof = out[ids.root_of[pid]]
         prof.names.add(person.display_name)
         # Only a name that could be a nickname. Never "José N": two of those share no alias.
-        if not _masked(person.display_name) and name_key(person.display_name) is None:
+        if not masked(person.display_name) and name_key(person.display_name) is None:
             prof.name_forms |= alias_forms(person.display_name)
     for a in session.scalars(select(PersonAttribute)):
         prof = out[ids.root_of[a.person_id]]
         prof.reported.add(a.reported_on)
         if a.document_id is not None:
             prof.docs.add(a.document_id)
-        if a.attribute == "alias" and not _masked(a.value):
+        if a.attribute == "alias" and not masked(a.value):
             prof.aliases |= alias_forms(a.value)
     for pid, actor in session.execute(
         select(PersonOrganization.person_id, PersonOrganization.actor_id)
@@ -103,7 +103,7 @@ def profiles(session: Session, ids: Identities) -> dict[int, Profile]:
     return out
 
 
-def _masked(name: str) -> bool:
+def masked(name: str) -> bool:
     return bool(PLACEHOLDERS & set(normalize_alias(name).split()))
 
 
@@ -116,18 +116,18 @@ def names_agree(a: str, b: str) -> bool:
         return True
     short, long = (a, b) if len(x) <= len(y) else (b, a)
     s, t = name_words(short), name_words(long)
-    if _masked(short):
+    if masked(short):
         return t[: len(s)] == s
-    return len(s) >= 2 and not _masked(long) and set(s) <= set(t)
+    return len(s) >= 2 and not masked(long) and set(s) <= set(t)
 
 
-def _is_nickname(a: Profile, b: Profile) -> bool:
+def is_nickname(a: Profile, b: Profile) -> bool:
     """One record's "name" is a nickname the other reports."""
     return any(
         alias_forms(name) & other.aliases and (len(name_words(name)) <= 2)
         for one, other in ((a, b), (b, a))
         for name in one.names
-        if not _masked(name)
+        if not masked(name)
     )
 
 
@@ -136,14 +136,14 @@ def _typo(a: str, b: str) -> bool:
     return (
         bool(x and y)
         and SequenceMatcher(None, x[0], y[0]).ratio() >= TYPO_RATIO
-        and (_masked(a) or _masked(b))
+        and (masked(a) or masked(b))
     )
 
 
 def _part_of(short: str, long: str) -> bool:
     """A single name word inside a fuller name: "Isidro" in "Fausto Isidro Meza Flores"."""
     s, t = name_words(short), name_words(long)
-    return len(s) == 1 and not _masked(short) and s[0] in t
+    return len(s) == 1 and not masked(short) and s[0] in t
 
 
 def compare(a: Profile, b: Profile) -> Match | None:
@@ -154,7 +154,7 @@ def compare(a: Profile, b: Profile) -> Match | None:
         a.aliases & b.aliases or a.aliases & b.name_forms or a.name_forms & b.aliases
     )
     agree = [(x, y) for x in a.names for y in b.names if names_agree(x, y)]
-    nickname = _is_nickname(a, b)
+    nickname = is_nickname(a, b)
     similar = bool(agree or nickname)
     partial = shared_alias and any(
         _typo(x, y) or _part_of(x, y) or _part_of(y, x) for x in a.names for y in b.names
@@ -180,7 +180,7 @@ def compare(a: Profile, b: Profile) -> Match | None:
         return Match("likely" if likely else "possible", tuple(reasons))
     # No alias: a lone given name ("José N") may only match another masked name.
     specific = any(
-        min(len(name_words(x)), len(name_words(y))) >= 2 or (_masked(x) and _masked(y))
+        min(len(name_words(x)), len(name_words(y))) >= 2 or (masked(x) and masked(y))
         for x, y in agree
     )
     if specific and (org or incident):
@@ -245,7 +245,7 @@ def _fits(primary: Profile, other: Profile) -> bool:
             (name_words(x)[:1], name_words(y)[:1]) for x in primary.names for y in other.names
         ]
         return (
-            _is_nickname(primary, other)
+            is_nickname(primary, other)
             or any(_part_of(x, y) for x in other.names for y in primary.names)
             or any(x == y for x, y in firsts)
         )

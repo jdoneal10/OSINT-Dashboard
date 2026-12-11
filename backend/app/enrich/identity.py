@@ -1,9 +1,11 @@
-"""Reviewed person identities (ADR 0013 amendment 1).
+"""Person identities (ADR 0013 amendments 1 and 3).
 
-A merge is a link between records, made by the owner. Claims, citations and labels stay on
-the record they were extracted to; views read linked records as one identity. Links form
-trees: only the top record of an identity is ever linked, so there are no cycles and undoing
-a link restores exactly the two identities it joined.
+A merge is a link between records, made by the owner or by the automatic pass
+(``app.enrich.person_automerge``), which records its confidence and criteria. Claims,
+citations and labels stay on the record they were extracted to; views read linked records as
+one identity. Links form trees: only the top record of an identity is ever linked, so there
+are no cycles and undoing a link restores exactly the two identities it joined. The owner's
+undo of an automatic merge also records "not the same person", so no later pass redoes it.
 """
 
 from __future__ import annotations
@@ -13,12 +15,15 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import combinations
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models import Person, PersonDistinction, PersonMerge
+
+RELINK_NOTE = "relinked after re-extraction"
 
 
 class MergeError(Exception):
@@ -77,9 +82,19 @@ def _lock(session: Session) -> None:
 
 
 def merge(
-    session: Session, person_ids: Iterable[int], primary_id: int, note: str | None = None
+    session: Session,
+    person_ids: Iterable[int],
+    primary_id: int,
+    note: str | None = None,
+    *,
+    decided_by: str = "owner",
+    confidence: str | None = None,
+    criteria: dict[int, dict[str, Any]] | None = None,
 ) -> list[PersonMerge]:
-    """Link each identity in ``person_ids`` to ``primary_id``, whose name is then displayed."""
+    """Link each identity in ``person_ids`` to ``primary_id``, whose name is then displayed.
+
+    An automatic merge passes its ``confidence`` and, per linked record, its ``criteria``.
+    """
     _lock(session)
     ids = load(session)
     chosen = set(person_ids) | {primary_id}
@@ -91,7 +106,14 @@ def merge(
         if ids.marked_distinct(a, b):
             raise MergeError(f"records {a} and {b} are marked as not the same person")
     made = [
-        PersonMerge(member_id=i, into_id=primary_id, note=note)
+        PersonMerge(
+            member_id=i,
+            into_id=primary_id,
+            note=note,
+            decided_by=decided_by,
+            confidence=confidence,
+            criteria=(criteria or {}).get(i),
+        )
         for i in sorted(chosen - {primary_id})
     ]
     session.add_all(made)
@@ -100,11 +122,16 @@ def merge(
 
 
 def undo(session: Session, merge_id: int) -> PersonMerge | None:
+    """The owner separates a record. Undoing an automatic merge also keeps the two apart."""
     _lock(session)
     link = session.get(PersonMerge, merge_id)
     if link is None or link.undone_at is not None:
         return None
     link.undone_at = dt.datetime.now(dt.UTC)
+    link.undone_by = "owner"
+    if link.decided_by == "auto":
+        a, b = sorted((link.member_id, link.into_id))
+        session.execute(insert(PersonDistinction).values(a_id=a, b_id=b).on_conflict_do_nothing())
     session.flush()
     return link
 
@@ -145,10 +172,10 @@ def relink_before_delete(session: Session, doomed: set[int]) -> None:
         head = top if top in keep else next(iter(keep), None)
         for m in active:
             if m.member_id in nodes:
-                m.undone_at = now
+                m.undone_at, m.undone_by = now, "relink"
         session.flush()
         session.add_all(
-            PersonMerge(member_id=n, into_id=head, note="relinked after re-extraction")
+            PersonMerge(member_id=n, into_id=head, note=RELINK_NOTE, decided_by="relink")
             for n in keep
             if head is not None and n != head
         )
