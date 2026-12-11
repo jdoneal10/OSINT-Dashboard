@@ -629,6 +629,44 @@ class InfrastructureSite(ProvenanceMixin, TimestampMixin, Base):
     origin_updated: Mapped[dt.date | None] = mapped_column(Date)
 
 
+class StrategicSite(ProvenanceMixin, TimestampMixin, Base):
+    """A Chinese, Russian or Iranian state-linked site or project in Mexico or Central America
+    (the owner's PiX strategic-competition export; ADR 0011). Context for the TCO views: a port
+    terminal operator or a drone retailer, never a tracked actor and never a finding. Each row
+    keeps every source the compilation cites (hard rule 2). Partner-government security and
+    surveillance sites are dropped at import (hard rule 4)."""
+
+    __tablename__ = "strategic_sites"
+    __table_args__ = (
+        *provenance_table_args("strategic_sites"),
+        _gist("strategic_sites", "geom"),
+        Index("ix_strategic_sites_country_category", "country_iso3", "category"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(512))
+    alt_name: Mapped[str | None] = mapped_column(String(512))
+    actor_name: Mapped[str] = mapped_column(Text)
+    actor_nation: Mapped[str] = mapped_column(String(32))  # China | Russia | Iran
+    actor_type: Mapped[str | None] = mapped_column(String(64))
+    category: Mapped[str] = mapped_column(String(64))
+    subcategory: Mapped[str | None] = mapped_column(String(64))
+    subcategory_2: Mapped[str | None] = mapped_column(String(64))
+    # Commercial drone supply (subcategory UAV/UAS): the ADR 0009 join to drone activity.
+    drone_supply: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    status: Mapped[str | None] = mapped_column(String(32))
+    country_iso3: Mapped[str] = mapped_column(String(3))
+    admin1_code: Mapped[str | None] = mapped_column(String(16))  # Mexico: from the point
+    admin1_name: Mapped[str | None] = mapped_column(String(128))  # as the file gives it
+    city: Mapped[str | None] = mapped_column(String(128))
+    location_precision: Mapped[str | None] = mapped_column(String(32))
+    geom: Mapped[WKBElement | None] = mapped_column(POINT())
+    description: Mapped[str | None] = mapped_column(Text)
+    dates: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)  # as written: "June 2025"
+    last_updated: Mapped[dt.date | None] = mapped_column(Date)
+    sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)  # {title, url}
+
+
 seizure_documents = Table(
     "seizure_documents",
     Base.metadata,

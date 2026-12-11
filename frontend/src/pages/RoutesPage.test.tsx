@@ -56,13 +56,19 @@ const traces: FirearmTraces = {
   attribution: 'Source: ATF, Firearms Trace Data: Mexico - 2020-2025 (as of 30 March 2027).',
 } // prettier-ignore
 
-function renderAt(path: string, indicator: RouteIndicator, firearms?: FirearmTraces) {
+function renderAt(
+  path: string,
+  indicator: RouteIndicator,
+  firearms?: FirearmTraces,
+  extra: Record<string, unknown> = {},
+) {
   const fetchMock = mockApi({
     '/health': { status: 'ok', version: '0', db: 'ok', postgis_version: '3.5', worker_last_heartbeat: null },
     '/llm/usage': { month: '2026-12-01', spent_usd: 1, cap_usd: 75, pause_threshold_usd: 60, paused: false, calls: 1, failed_calls: 0, quarantined: 0, by_stage: [] },
     '/routes/families': families,
     '/routes/indicators': indicator,
     ...(firearms ? { '/firearms/traces': firearms } : {}),
+    ...extra,
   }) // prettier-ignore
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -121,6 +127,32 @@ describe('Route view', () => {
     expect(
       screen.getByRole('img', { name: 'Traced firearms by source, share by year' }),
     ).toBeInTheDocument()
+  })
+
+  it('lists state-linked operators at corridor nodes as context', async () => {
+    const site = {
+      id: 1, name: 'Synthetic Container Terminal', actor_name: 'Synthetic Ports',
+      actor_nation: 'China', actor_type: null, category: 'Transportation', subcategory: 'Port',
+      status: 'Completed', city: 'Manzanillo', location_precision: 'Building/Point',
+      source_title: 'Example Wire', source_url: 'https://example.org/terminal', n_sources: 3,
+      distance_km: 1.1,
+    } // prettier-ignore
+    renderAt('/routes', cbp, undefined, {
+      '/strategic/corridor-nodes': {
+        radius_km: 10,
+        nodes: [{ slug: 'mx-port-manzanillo', name: 'Port of Manzanillo', node_type: 'seaport', sites: [site] }],
+        attribution: 'State-linked sites: Pixtoday (PiX) compilation.',
+        notice: 'Context, not TCO activity: not evidence of trafficking.',
+      },
+    }) // prettier-ignore
+    expect(await screen.findByText('Synthetic Container Terminal')).toBeInTheDocument()
+    expect(screen.getByText('Port of Manzanillo')).toBeInTheDocument()
+    expect(screen.getByText('1.1 km')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '3' })).toHaveAttribute(
+      'href',
+      'https://example.org/terminal',
+    )
+    expect(screen.getByText(/not evidence of trafficking/)).toBeInTheDocument()
   })
 
   it('says how to load ATF data when no edition is imported', async () => {

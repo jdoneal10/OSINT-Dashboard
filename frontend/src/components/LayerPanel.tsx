@@ -16,6 +16,8 @@ interface Props {
   acledStateControls?: ReactNode
   /** Infrastructure category filter, shown under its toggle when it is on (ADR 0018). */
   infrastructureControls?: ReactNode
+  /** State-linked sites legend and notice, shown under its toggle when it is on (ADR 0011). */
+  strategicControls?: ReactNode
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -63,6 +65,7 @@ export default function LayerPanel({
   crimeControls,
   acledStateControls,
   infrastructureControls,
+  strategicControls,
 }: Props) {
   const states = aoi?.features ?? []
   const poes = nodes?.features.filter((f) => f.properties.node_type === 'poe') ?? []
@@ -115,6 +118,15 @@ export default function LayerPanel({
           />
         )}
         {visibility.infrastructure && infrastructureControls}
+        {strategicControls !== undefined && (
+          <Toggle
+            label="State-linked sites (context)"
+            swatch="linear-gradient(90deg,#a855f7,#22d3ee,#84cc16)"
+            on={visibility.strategic ?? false}
+            onChange={() => onToggle('strategic')}
+          />
+        )}
+        {visibility.strategic && strategicControls}
         <div className="text-ink-500 mt-2 flex gap-3 text-xs">
           <span>
             <span className="text-amber-500">■</span> Mexico

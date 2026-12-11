@@ -1037,3 +1037,53 @@ export interface FirearmTraces {
   caveats: string[]
   attribution: string
 }
+
+/** A state-linked site from the PiX strategic-competition compilation (ADR 0011): context for
+ * the TCO views, never TCO activity. */
+export interface StrategicSite {
+  id: number
+  name: string
+  actor_name: string
+  actor_nation: string
+  actor_type: string | null
+  category: string
+  subcategory: string | null
+  status: string | null
+  city: string | null
+  location_precision: string | null
+  source_title: string | null
+  source_url: string | null
+  n_sources: number
+}
+
+export interface StrategicSiteCollection {
+  type: 'FeatureCollection'
+  features: {
+    type: 'Feature'
+    id: string
+    geometry: GeoJSON.Point
+    properties: StrategicSite & { drone_supply: boolean }
+  }[]
+  attribution: string
+  notice: string
+}
+
+export interface StrategicCorridorNodes {
+  radius_km: number
+  nodes: {
+    slug: string
+    name: string
+    node_type: string
+    sites: (StrategicSite & { distance_km: number })[]
+  }[]
+  attribution: string
+  notice: string
+}
+
+export interface StrategicDroneSupply {
+  states: { admin1_code: string; state: string; sites: StrategicSite[]; drone_events: number }[]
+  unplaced: number
+  events_note: string
+  attribution: string
+  notice: string
+}

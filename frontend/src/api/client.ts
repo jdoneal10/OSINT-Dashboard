@@ -23,6 +23,9 @@ import type {
   EventTypeCount,
   EventsMeta,
   FirearmTraces,
+  StrategicCorridorNodes,
+  StrategicDroneSupply,
+  StrategicSiteCollection,
   Health,
   LLMUsage,
   LabelInput,
@@ -135,6 +138,12 @@ export const api = {
     getJson<RoleTotals>(`/precursors/roles/${encodeURIComponent(role)}${toQuery(params)}`, init),
   routeFamilies: (init?: RequestInit) => getJson<RouteFamily[]>('/routes/families', init),
   firearmTraces: (init?: RequestInit) => getJson<FirearmTraces>('/firearms/traces', init),
+  strategicSites: (init?: RequestInit) =>
+    getJson<StrategicSiteCollection>('/strategic/sites', init),
+  strategicCorridorNodes: (init?: RequestInit) =>
+    getJson<StrategicCorridorNodes>('/strategic/corridor-nodes', init),
+  strategicDroneSupply: (init?: RequestInit) =>
+    getJson<StrategicDroneSupply>('/strategic/drone-supply', init),
   routeIndicator: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<RouteIndicator>(`/routes/indicators${toQuery(params)}`, init),
   infrastructureCategories: (init?: RequestInit) =>

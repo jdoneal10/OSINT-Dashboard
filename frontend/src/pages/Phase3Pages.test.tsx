@@ -250,6 +250,31 @@ function renderAt(path: string, extra: Record<string, unknown> = {}) {
 }
 
 describe('Priority topics', () => {
+  it('shows commercial drone supply by state beside drone events, as context', async () => {
+    const store = {
+      id: 3, name: 'Synthetic Drone Store', actor_name: 'Synthetic Drones', actor_nation: 'China',
+      actor_type: null, category: 'Commerce', subcategory: 'Retail Store', status: 'Completed',
+      city: 'Guadalajara', location_precision: 'Building/Point', source_title: 'Store page',
+      source_url: 'https://example.org/store', n_sources: 2,
+    } // prettier-ignore
+    renderAt('/priority/uxs', {
+      '/strategic/drone-supply': {
+        states: [{ admin1_code: 'MX-JAL', state: 'Jalisco', sites: [store], drone_events: 17 }],
+        unplaced: 1,
+        events_note: 'Retail presence measures the commercial market, not diversion to TCOs.',
+        attribution: 'State-linked sites: Pixtoday (PiX) compilation.',
+        notice: 'Context, not TCO activity.',
+      },
+    }) // prettier-ignore
+    expect(await screen.findByText('Commercial drone supply (context)')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Synthetic Drone Store' })).toHaveAttribute(
+      'href',
+      'https://example.org/store',
+    )
+    expect(screen.getByText('17')).toBeInTheDocument()
+    expect(screen.getByText(/not diversion to TCOs/)).toBeInTheDocument()
+  })
+
   it('shows totals, the escalation ladder with uncaptured rungs, and recent events', async () => {
     const { fetchMock } = renderAt('/priority/uxs')
     expect(await screen.findByRole('heading', { name: 'Unmanned systems' })).toBeInTheDocument()

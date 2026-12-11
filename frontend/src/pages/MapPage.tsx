@@ -12,6 +12,7 @@ import {
   useInfrastructureCategories,
   useMunicipalities,
   useNodes,
+  useStrategicSites,
 } from '../api/hooks'
 import AcledStateControls, { type AcledStateSelection } from '../components/map/AcledStateControls'
 import CrimeControls, { type CrimeSelection } from '../components/map/CrimeControls'
@@ -21,6 +22,7 @@ import { basemapAvailable } from '../components/map/basemap'
 import EventDetailCard from '../components/map/EventDetailCard'
 import EventFilters from '../components/map/EventFilters'
 import InfrastructureControls from '../components/map/InfrastructureControls'
+import StrategicLegend from '../components/map/StrategicLegend'
 import OperationalMap, {
   type CrimeLayer,
   type EventMode,
@@ -57,6 +59,7 @@ export default function MapPage() {
     crime: false,
     acledStates: false,
     infrastructure: false,
+    strategic: false,
   })
   const [view, setView] = useState<MapView | null>(null)
   const [infraCats, setInfraCats] = useState<string[]>(INFRA_DEFAULT_CATEGORIES)
@@ -76,6 +79,8 @@ export default function MapPage() {
   const infraOn = visibility.infrastructure ?? false
   const infra = useInfrastructure(infraParams, infraOn && settled !== null && infraCats.length > 0)
   const infraCategories = useInfrastructureCategories(infraOn)
+  const strategicOn = visibility.strategic ?? false
+  const strategic = useStrategicSites(strategicOn)
   const [mode, setMode] = useState<EventMode>('heat')
   const [selected, setSelected] = useState<number | null>(null)
 
@@ -209,6 +214,13 @@ export default function MapPage() {
             error={infra.error?.message ?? infraCategories.error?.message ?? null}
           />
         }
+        strategicControls={
+          <StrategicLegend
+            data={strategic.data}
+            loading={strategic.isFetching}
+            error={strategic.error?.message ?? null}
+          />
+        }
         acledStateControls={
           weeklyMeta && stateActive && stateStart && stateEnd ? (
             <AcledStateControls
@@ -257,6 +269,7 @@ export default function MapPage() {
             basemap={basemap}
             visibility={visibility}
             infrastructure={infraOn && infraCats.length > 0 ? infra.data : undefined}
+            strategic={strategicOn ? strategic.data : undefined}
             onViewChange={setView}
             onEventClick={(id) => {
               setSelected(id)

@@ -33,6 +33,7 @@ from app.api import (
     reference,
     route_indicators,
     snapshots,
+    strategic,
     uxs_labels,
 )
 from app.core.config import get_settings
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
         route_indicators,
         precursors,
         firearms,
+        strategic,
     ):
         app.include_router(module.router)
     return app

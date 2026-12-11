@@ -428,6 +428,30 @@ export const useRouteIndicator = (params: Record<string, unknown>, enabled: bool
     placeholderData: keepPreviousData,
   })
 
+/** The state-linked sites map layer (ADR 0011); fetched only when the layer is on. */
+export const useStrategicSites = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['strategic', 'sites'],
+    queryFn: ({ signal }) => api.strategicSites({ signal }),
+    enabled,
+    staleTime: 30 * 60 * 1000,
+  })
+
+export const useStrategicCorridorNodes = () =>
+  useQuery({
+    queryKey: ['strategic', 'corridor-nodes'],
+    queryFn: ({ signal }) => api.strategicCorridorNodes({ signal }),
+    staleTime: 30 * 60 * 1000,
+  })
+
+export const useStrategicDroneSupply = (enabled = true) =>
+  useQuery({
+    queryKey: ['strategic', 'drone-supply'],
+    queryFn: ({ signal }) => api.strategicDroneSupply({ signal }),
+    enabled,
+    staleTime: 30 * 60 * 1000,
+  })
+
 export const useFirearmTraces = () =>
   useQuery({
     queryKey: ['firearms', 'traces'],

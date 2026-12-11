@@ -214,6 +214,27 @@ sources:
         accessed: 2026-12-04
         note: Public-domain U.S. government place names.
 
+  - slug: pix-strategic
+    name: PiX strategic-competition compilation (Chinese, Russian and Iranian sites; Mexico and Central America)
+    source_type: reference
+    # C: an aggregator's compilation; every row cites its own sources (Reuters, the Federal
+    # Register, ASPI, USCC, company pages and others), which are kept but not verified here.
+    reliability: C
+    homepage_url: https://pixtoday.net
+    redistribution_allowed: false
+    license_notes: >-
+      Exported by the owner while signed in to PiX (StrategicCompetition_20261114.xlsx) and
+      imported locally; the PiX permission (ADR 0010) covers it, including Claude processing.
+      Context layer only (ADR 0011): no alerts, scoring or INTSUM sections about state actors.
+      No control markings in the file. Partner-government security, police and surveillance
+      sites are dropped at import (hard rule 4). Never committed or redistributed.
+    sources:
+      - title: Pixtoday (PiX) strategic-competition data, export of 2026-11-14
+        publisher: Pixtoday
+        url: https://pixtoday.net
+        accessed: 2026-11-14
+        note: Each site row carries its own citations (up to 11) from the compilation.
+
   - slug: natural-earth
     name: Natural Earth
     source_type: reference

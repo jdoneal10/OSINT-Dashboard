@@ -60,3 +60,21 @@ earlier aggregate week. Each week now comes whole from the newest snapshot that 
 
 Within a week, a newer file replaces every state's count, so a state missing from it reads
 as zero that week, as in ACLED's own file.
+
+## Amendment 2 (2026-12-11): the strategic layer is built
+The owner chose to build the context layer before the Phase 4 exit review.
+- **Import:** `make ingest SOURCE=strategic FILE=path` loads the owner's file into `strategic_sites` (migration 0035) under the source `pix-strategic`.
+  - **Grade C:** an aggregator's compilation; each row's own sources are kept but not verified here.
+  - **Citations:** every site keeps every source the compilation cites, up to 11 (hard rule 2).
+  - **Replacement:** a new full file replaces the layer; sites it no longer has are deleted. The raw file goes to `data/raw/strategic/` and is never committed.
+  - **States:** Mexican sites get the state their point falls in.
+- **Hard rule 1:** a cell carrying a control marking stops the import before anything is stored.
+- **Rule 4, applied by site name in partner countries:**
+  - Dropped: the Costa Rica National Police Academy, as decided above. Also dropped, beyond the original list: the Mexico City police drone unit (Secretariat of Civilian Security) and Huawei "Safe City – Colón", a partner government's city camera network. Rule 4 names camera and sensor locations explicitly.
+  - Kept: Nicaraguan sites, including Russian installations and surveillance systems, because Nicaragua is not a partner. Company offices (Hikvision, Nuctech, DJI) and ports run by state-linked operators also stay; they are what the layer is for.
+- **First import (StrategicCompetition_20261114.xlsx):** 579 rows, 576 kept, 3 dropped under rule 4, no markings. By country: Mexico 292, Panama 104, Nicaragua 91, Costa Rica 50, Honduras 22, Guatemala 17. 278 of 291 placed Mexican sites fall in a state; the rest are offshore.
+- **Where it shows (Mexico only):** Central American sites are stored but not shown until Phase 5 brings that AOI. Every view labels the data as context, not TCO activity, and gives the PiX attribution.
+  - **Operational map:** an optional "State-linked sites (context)" layer, coloured by China, Russia and Iran, with each site's first cited source.
+  - **Route view (IR 5):** state-linked operators within 10 km of each corridor seaport, airport and crossing. Only the compilation's Transportation category is joined, meaning terminal operators, shipping lines and logistics firms, because chambers of commerce or retailers near a city airport say nothing about a route. First result: the Hutchison, COSCO, China Harbour and ZPMC sites at Veracruz, Manzanillo, Lázaro Cárdenas, Ensenada and Altamira.
+  - **Unmanned-systems view (IR 8):** commercial drone supply sites (DJI, Autel and their dealers and training centres; 42 in Mexico) by state, beside the drone events on record there. Retail presence measures the market, not diversion.
+- **Still out:** alerts, scoring and INTSUM sections about state actors.

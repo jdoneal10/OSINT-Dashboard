@@ -37,6 +37,7 @@ from app.ingest import (
     pixtoday,
     search,
     sesnsp,
+    strategic,
 )
 
 
@@ -108,6 +109,13 @@ def _infrastructure(args: argparse.Namespace) -> int:
     return infrastructure.run_file(Path(args.file))
 
 
+def _strategic(args: argparse.Namespace) -> int:
+    if not args.file:
+        print("strategic imports the owner's PiX export: pass FILE=... (ADR 0011)")
+        return 2
+    return strategic.run_file(Path(args.file))
+
+
 INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "cbp": _cbp,
     "acled": _acled,
@@ -116,6 +124,7 @@ INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "news": _news,
     "pixtoday": _pixtoday,
     "infrastructure": _infrastructure,
+    "strategic": _strategic,
     "comtrade": _comtrade,
     "atf": _atf,
     "search": _search,
@@ -131,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--file",
         help="import a manually downloaded file (cbp, sesnsp, acled-weekly, dataminr, pixtoday, "
-        "infrastructure)",
+        "infrastructure, strategic)",
     )
     parser.add_argument(
         "--snapshot-date",

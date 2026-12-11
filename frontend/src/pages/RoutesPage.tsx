@@ -5,6 +5,7 @@ import type { RouteIndicator } from '../api/types'
 import Chart, { type ChartOption } from '../components/charts/Chart'
 import Panel from '../components/news/Panel'
 import SouthboundFirearms from '../components/routes/SouthboundFirearms'
+import StrategicNodes from '../components/routes/StrategicNodes'
 import { pct, points } from '../lib/trade'
 
 const INPUT =
@@ -317,6 +318,7 @@ export default function RoutesPage() {
         )}
 
         <SouthboundFirearms />
+        <StrategicNodes />
       </div>
     </div>
   )
