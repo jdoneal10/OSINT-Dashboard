@@ -37,6 +37,8 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import logging
+import re
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -53,6 +55,10 @@ from app.enrich.extract import mark_corrected
 log = logging.getLogger(__name__)
 
 DAY_WINDOW = 2
+# An official follow-up (an FGR communiqué days after the press reported the seizure) may match
+# up to this far apart, but only on FOLLOWUP_MATCHES distinctive items in the same state.
+FOLLOWUP_DAYS = 7
+FOLLOWUP_MATCHES = 2
 QTY_TOLERANCE = Decimal("0.05")
 LOCAL_STATES = 2  # a report on at most two states (a border town) is local, not a roundup
 
@@ -70,15 +76,20 @@ FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ammunition", ("ammunition", "cartridge", "round", "cartucho")),
     ("magazines", ("magazine", "cargador")),
     ("firearms", ("firearm", "rifle", "pistol", "weapon", "gun", "arma")),
+    ("instruments", ("monetary instrument", "cheque", "promissory", "pagar")),  # before cash
     ("cash", ("cash", "pesos", "dollars", "currency", "efectivo")),
     ("explosives", ("explosive", "grenade", "ied", "granada")),
+    # Aircraft before drones: "contraband Cessna aircraft" and "avionetas" are one family.
+    ("aircraft", ("aircraft", "avioneta", "aeronave", "cessna", "airplane", "helicopter",
+                  "helicóptero")),
     ("drones", ("drone", "dron", "uav")),
 )  # fmt: skip
 # Smallest quantity that makes one matching item distinctive, by unit, then by family for
 # counted items ("units").
 DISTINCT_BY_UNIT = {"kg": 10, "l": 1000, "g": 1000, "pills": 1000, "doses": 200, "packages": 20}
 DISTINCT_BY_FAMILY = {"firearms": 20, "ammunition": 1000, "magazines": 50, "cash": 100000,
-                      "explosives": 20, "drones": 5}  # fmt: skip
+                      "instruments": 100000, "explosives": 20, "drones": 5,
+                      "aircraft": 2}  # fmt: skip
 
 
 def family(substance: str) -> str:
@@ -97,6 +108,43 @@ def distinctive(fam: str, unit: str | None, quantity: Decimal | None) -> bool:
         return threshold is not None and quantity >= threshold
     threshold_u = DISTINCT_BY_UNIT.get(unit)
     return threshold_u is not None and quantity >= threshold_u
+
+
+# Spanish names and synonyms the extraction writes for the same chemical.
+CHEMICAL_NAMES = {
+    "acido acetico glacial": "glacial acetic acid", "acido acetico": "acetic acid",
+    "acido citrico": "citric acid", "acido tartarico": "tartaric acid",
+    "acido clorhidrico": "hydrochloric acid", "acido sulfurico": "sulfuric acid",
+    "borohidruro de sodio": "sodium borohydride", "n metilformamida": "n methylformamide",
+    "n methyl formamide": "n methylformamide", "hidroxido de sodio": "sodium hydroxide",
+    "sosa caustica": "sodium hydroxide", "caustic soda": "sodium hydroxide",
+    "cloruro de amonio": "ammonium chloride", "cianuro de sodio": "sodium cyanide",
+    "metanol": "methanol", "tolueno": "toluene", "acetona": "acetone",
+    "formaldehido": "formaldehyde", "metilamina": "methylamine", "efedrina": "ephedrine",
+    "pseudoefedrina": "pseudoephedrine",
+}  # fmt: skip
+_FORM_WORDS = re.compile(r"\b(solution|solucion|liquid|liquido|anhydrous|anhidro)\b")
+
+
+def chemical_keys(value: str | None) -> set[str]:
+    """Comparable keys for the chemicals a record names ("sodium hydroxide, acetone")."""
+    out = set()
+    for part in re.split(r",|;| and | y ", value or ""):
+        folded = unicodedata.normalize("NFKD", part).encode("ascii", "ignore").decode().lower()
+        name = " ".join(_FORM_WORDS.sub(" ", re.sub(r"[^a-z0-9]+", " ", folded)).split())
+        # len > 2: "N,N-dimethylformamide" splits on its comma into "n" and the name
+        if len(name) > 2 and name not in {"unknown", "unspecified", "precursor chemicals"}:
+            out.add(CHEMICAL_NAMES.get(name, name).replace(" ", ""))
+    return out
+
+
+def same_chemical(a: str | None, b: str | None) -> bool:
+    """Two named chemicals must be the same one: toluene at 13,200 L is not methanol at
+    13,400 L, though both quantities fall within the tolerance. Unnamed matches anything."""
+    ka, kb = chemical_keys(a), chemical_keys(b)
+    if not ka or not kb:
+        return True
+    return any(x == y or x in y or y in x for x in ka for y in kb)
 
 
 def same_state(a: str | None, b: str | None) -> bool:
@@ -126,7 +174,8 @@ class Item:
     unit: str | None
     qty: Decimal | None
     admin1: str | None
-    currency: str | None = None  # cash only (extract-v17)
+    currency: str | None = None  # cash and monetary instruments (extract-v17, v18)
+    chem: str | None = None  # the named chemical, for precursors ("hydrochloric acid")
 
 
 @dataclass
@@ -149,7 +198,9 @@ class Doc:
         return {i.admin1 for i in self.items if i.admin1}
 
 
-def _matching_items(a: Doc, b: Doc, any_state: bool = False) -> list[tuple[Item, Item]]:
+def _matching_items(
+    a: Doc, b: Doc, any_state: bool = False, window: int = DAY_WINDOW
+) -> list[tuple[Item, Item]]:
     """One-to-one item matches between two documents (each item used once).
 
     Items in the same state (or with a state unknown) are matched first. With ``any_state``
@@ -169,8 +220,9 @@ def _matching_items(a: Doc, b: Doc, any_state: bool = False) -> list[tuple[Item,
                     continue
                 if (x.fam == y.fam and x.unit == y.unit and same_quantity(x.qty, y.qty)
                         and same_currency(x.currency, y.currency)
+                        and same_chemical(x.chem, y.chem)
                         and (across or same_state(x.admin1, y.admin1))
-                        and abs((x.day - y.day).days) <= DAY_WINDOW):  # fmt: skip
+                        and abs((x.day - y.day).days) <= window):  # fmt: skip
                     out.append((x, y))
                     used.add(y.id)
                     taken.add(x.id)
@@ -180,10 +232,15 @@ def _matching_items(a: Doc, b: Doc, any_state: bool = False) -> list[tuple[Item,
 
 def same_seizure(a: Doc, b: Doc, shared_cluster: bool) -> list[tuple[Item, Item]]:
     """The matched item pairs if documents ``a`` and ``b`` report the same seizure, else []."""
-    if (b.day - a.last).days > DAY_WINDOW or (a.day - b.last).days > DAY_WINDOW:
+    gap = max((b.day - a.last).days, (a.day - b.last).days)
+    if gap > FOLLOWUP_DAYS:
         return []
     if a.states and b.states and not (a.states & b.states):
         return []
+    if gap > DAY_WINDOW:  # a follow-up report: several distinctive items, same state
+        pairs = _matching_items(a, b, window=FOLLOWUP_DAYS)
+        strong = sum(distinctive(x.fam, x.unit, x.qty) for x, _ in pairs)
+        return pairs if strong >= FOLLOWUP_MATCHES else []
     # Across a state line only within one incident, and never for a roundup (three or more
     # states): roundups share clusters with many incidents and with one another.
     local = len(a.states) <= LOCAL_STATES and len(b.states) <= LOCAL_STATES
@@ -285,7 +342,7 @@ def group_seizures(session: Session, since: dt.date | None = None) -> dict[str, 
     items: list[Item] = []
     for sz, doc_id in session.execute(stmt):
         item = Item(sz.id, doc_id, sz.seizure_date, family(sz.substance), sz.unit, sz.quantity,
-                    sz.admin1_code, sz.currency)  # fmt: skip
+                    sz.admin1_code, sz.currency, sz.chemical_class)  # fmt: skip
         docs.setdefault(doc_id, Doc(doc_id)).items.append(item)
         items.append(item)
     if not items:
@@ -303,7 +360,7 @@ def group_seizures(session: Session, since: dt.date | None = None) -> dict[str, 
     ordered = sorted(docs.values(), key=lambda d: d.day)
     for i, a in enumerate(ordered):
         for b in ordered[i + 1 :]:
-            if (b.day - a.last).days > DAY_WINDOW:
+            if (b.day - a.last).days > FOLLOWUP_DAYS:
                 break  # sorted by first date: no later document comes within the window
             for x, y in same_seizure(a, b, bool(clusters[a.id] & clusters[b.id])):
                 groups.union(x.id, y.id)

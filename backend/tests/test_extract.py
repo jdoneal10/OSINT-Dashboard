@@ -709,3 +709,17 @@ def test_v12_allows_daily_roundups_but_still_caps_lists() -> None:
     schema = json.dumps(strict_schema(extract.Extraction))
     assert "at most items: 50" in schema
     assert "at most items: 30" in schema
+
+
+def test_cheques_and_promissory_notes_are_monetary_instruments_not_cash() -> None:
+    """extract-v18: instruments keep a currency but are never counted as cash."""
+    from app.enrich.extract import MONEY, PROMPT_VERSION, canonical_substance  # noqa: PLC0415
+
+    assert PROMPT_VERSION == "extract-v18"
+    for raw in ("cheques", "Pagarés", "promissory notes", "monetary instruments"):
+        assert canonical_substance(raw) == "monetary instruments"
+    for raw in ("contraband promissory notes", "contraband <cheques>"):
+        assert canonical_substance(raw) == "monetary instruments"
+    assert canonical_substance("cash") == "cash"
+    assert canonical_substance("contraband cigarettes") == "contraband cigarettes"
+    assert {"cash", "monetary instruments"} == MONEY

@@ -591,7 +591,7 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     # contraband goods. A correct record, hidden from the feed by default like out-of-AOI.
     low_priority: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     conveyance: Mapped[str | None] = mapped_column(String(24))
-    currency: Mapped[str | None] = mapped_column(String(3))  # cash only, ISO 4217 (extract-v17)
+    currency: Mapped[str | None] = mapped_column(String(3))  # money only, ISO 4217 (v17, v18)
     # The location as extracted (place, municipality, state, country), kept so a gazetteer fix
     # can geocode the seizure again without re-extraction (app.enrich.geocode --repair).
     location: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))

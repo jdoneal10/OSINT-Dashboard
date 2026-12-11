@@ -39,6 +39,7 @@ actors:
       - {alias: CJNG}
       - {alias: New Generation Cartel of Jalisco, language: en}
       - {alias: Jalisco New Generation Cartel, language: en}
+      - {alias: Cártel Jalisco Nueva Generación, language: es}  # the group's name in Mexican press
     sources: *fto_2025
 
   - slug: carteles-unidos

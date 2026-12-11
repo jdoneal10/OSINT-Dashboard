@@ -91,7 +91,9 @@ log = logging.getLogger(__name__)
 # v17: commercial air conveyances (air_cargo, air_passenger), so airport seizures (ANAM:
 #     AICM, AIFA, Cancún) are no longer forced into light_aircraft, parcel or other; a
 #     currency code on cash seizures; rule S1 names apócrifo and pirata goods as counterfeit
-PROMPT_VERSION = "extract-v17"
+# v18: monetary instruments (cheques, promissory notes, money orders) are their own substance,
+#     never cash; ANAM releases about undeclared cheques were stored as cash (2026-12-11)
+PROMPT_VERSION = "extract-v18"
 # The owner's labels are on v9, and v10 differs from it only in dates. The labeling top-up
 # and `make eval` stay on v9 until the owner moves them, and `make reextract` leaves v9
 # records alone: their dates are fixed by reviewed correction, not by replacing the records.
@@ -292,8 +294,8 @@ class ExtractedSeizure(BaseModel):
     seizing_agency: str | None = Field(default=None, description="Agency or force, not a person")
     currency: str | None = Field(
         default=None,
-        description="Cash only: ISO 4217 code of the currency (USD, MXN, EUR); null if not "
-        "stated or not cash",
+        description="Cash or monetary instruments only: ISO 4217 code of the currency (USD, "
+        "MXN, EUR); null if not stated or not money",
     )
     conveyance: Conveyance = Field(
         default="not_stated", description="Rule S7: how traffickers moved this item"
@@ -630,9 +632,13 @@ suspects (mention them in description only). Court hearings or charges that ment
 earlier seizure do not create a new one unless the article itself reports that seizure.
 S2. One record per item category. Split a mixed load into separate records: each drug on its \
 own; firearms; ammunition (rounds or cartridges); magazines; explosives (grenades, IEDs, \
-launchers); cash; precursor chemicals. A rifle with two loaded magazines is three records: \
-firearms 1, magazines 2, ammunition = the rounds stated. Never add different items together \
-and never give a combined total as one item's quantity.
+launchers); cash; monetary instruments; precursor chemicals. A rifle with two loaded \
+magazines is three records: firearms 1, magazines 2, ammunition = the rounds stated. Never \
+add different items together and never give a combined total as one item's quantity. \
+Cash is banknotes and coins only. Cheques, promissory notes (pagarés), money orders, bearer \
+bonds and other documents to be cashed (documentos cobrables) are substance "monetary \
+instruments", never cash; "cheques y efectivo por 260 mil dólares" with no split is one \
+monetary instruments record of the total.
 S3. substance: use one of the SEIZURE SUBSTANCES names when it fits. Translate street or \
 Spanish names ("cristal", "hielo", "crystal" = methamphetamine; "mota", "marihuana" = \
 marijuana; "goma de opio" = opium gum; "pastillas de fentanilo", "M30" = fentanyl, unit \
@@ -654,9 +660,9 @@ mil" = 31856000; "dos mil" = 2000. In Spanish text a dot or space can separate t
 ("1.250 kilos" = 1250 kg) and a comma can be the decimal mark ("2,5 kg" = 2.5 kg); read it \
 from context. "About", "more than" or "nearly" a figure: use the figure.
    - Pills or tablets: unit pills. Doses: unit doses. Firearms, rounds, magazines, \
-grenades, drones: unit units. Cash: the amount, unit units, and currency as its ISO 4217 code \
-(dólares or USD = USD; pesos = MXN; euros = EUR). One record per currency; currency null when the\
- text does not name it.
+grenades, drones: unit units. Cash and monetary instruments: the amount, unit units, and \
+currency as its ISO 4217 code (dólares or USD = USD; pesos = MXN; euros = EUR). One record \
+per currency; currency null when the text does not name it.
    - No figure stated: quantity null, unit null (or "packages" per above). Never invent one.
 S6. seizure_date is the day of the seizure. If the text only gives the day it was \
 announced, use null.
@@ -686,7 +692,7 @@ cooler with nothing to disguise it); not_stated.
 SEIZURE SUBSTANCES
 fentanyl; methamphetamine; cocaine; heroin; marijuana; opium gum; unidentified drug; \
 precursor chemicals; firearms; ammunition; magazines; explosives; drones; cash; \
-crypto-mining equipment; contraband <goods>"""
+monetary instruments; crypto-mining equipment; contraband <goods>"""
 
 
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
@@ -777,7 +783,21 @@ _SUBSTANCE_SYNONYMS = {
     "cryptocurrency mining rigs": "crypto-mining equipment",
     "bitcoin mining equipment": "crypto-mining equipment",
     "equipo de minería de criptomonedas": "crypto-mining equipment",
+    "cheque": "monetary instruments",
+    "cheques": "monetary instruments",
+    "check": "monetary instruments",
+    "checks": "monetary instruments",
+    "pagaré": "monetary instruments",
+    "pagarés": "monetary instruments",
+    "pagare": "monetary instruments",
+    "pagares": "monetary instruments",
+    "promissory note": "monetary instruments",
+    "promissory notes": "monetary instruments",
+    "money order": "monetary instruments",
+    "money orders": "monetary instruments",
+    "monetary instrument": "monetary instruments",
 }
+MONEY = frozenset({"cash", "monetary instruments"})  # the substances that carry a currency
 _UNIDENTIFIED = (
     "illicit substance",
     "unknown substance",
@@ -803,6 +823,10 @@ def canonical_substance(raw: str) -> str:
     name = name.removeprefix("unspecified ").removeprefix("unidentified ").removeprefix("unknown ")
     if name in _SUBSTANCE_SYNONYMS:
         return _SUBSTANCE_SYNONYMS[name]
+    # "contraband promissory notes": money is never contraband goods (extract-v18)
+    bare = name.removeprefix("contraband ").strip("<> ")
+    if _SUBSTANCE_SYNONYMS.get(bare) in MONEY:
+        return _SUBSTANCE_SYNONYMS[bare]
     if "precursor" in name or "chemical" in name:
         return name
     if name in {"drug", "drugs", "substance", "substances"} or name.startswith(_UNIDENTIFIED):
@@ -1047,7 +1071,7 @@ def store_extraction(
             unit=s.unit,
             low_priority=seizure_low_priority(s.substance, quantity, s.unit),
             seizing_agency=s.seizing_agency,
-            currency=currency_code(s.currency) if sz_substance == "cash" else None,
+            currency=currency_code(s.currency) if sz_substance in MONEY else None,
             conveyance=None if s.conveyance == "not_stated" else s.conveyance,
             concealment=None if s.concealment == "not_stated" else s.concealment,
             node_id=geo.node_id if geo else None,
@@ -1391,8 +1415,17 @@ DRONE_TEXT_PATTERN = (
 )
 
 
+INSTRUMENT_TEXT_PATTERN = (
+    r"cheque|pagar[eé]|promissory|money order|giro postal|documentos? cobrables?"
+)
+
+
 def mark_for_reextraction(
-    *, drones_only: bool = False, seizures_only: bool = False, unlocated_seizures: bool = False
+    *,
+    drones_only: bool = False,
+    seizures_only: bool = False,
+    unlocated_seizures: bool = False,
+    instruments: bool = False,
 ) -> int:
     """Queue documents Haiku processed under an older prompt version (a backfill; batched).
 
@@ -1406,6 +1439,8 @@ def mark_for_reextraction(
     ``unlocated_seizures`` queues, under any prompt version but v9, documents with a seizure
     that has no point and no stored location (extracted before ``Seizure.location``), so a
     gazetteer fix reaches them; later ones are repaired by ``app.enrich.geocode --repair``.
+    ``instruments`` queues documents with a cash seizure whose text names a cheque, promissory
+    note or money order (the extract-v18 backfill: those were stored as cash).
     """
     corrected = select(Annotation.target_id).where(
         Annotation.target_table == "documents", Annotation.body.startswith(CORRECTED)
@@ -1431,6 +1466,14 @@ def mark_for_reextraction(
                     .where(Seizure.geom.is_(None), Seizure.location.is_(None))
                 )
                 if unlocated_seizures
+                else true(),
+                Document.id.in_(
+                    select(seizure_documents.c.document_id)
+                    .join(Seizure, Seizure.id == seizure_documents.c.seizure_id)
+                    .where(Seizure.substance == "cash")
+                )
+                & text.op("~*")(INSTRUMENT_TEXT_PATTERN)
+                if instruments
                 else true(),
                 Document.pipeline_status.in_(("extracted", "filtered_out")),
                 Document.prompt_version.is_not(None),  # Haiku has seen it
@@ -1486,6 +1529,12 @@ def main(argv: list[str] | None = None) -> int:
         "under any prompt version",
     )
     parser.add_argument(
+        "--instruments",
+        action="store_true",
+        help="with --reextract: documents with a cash seizure that name cheques or promissory "
+        "notes (extract-v18)",
+    )
+    parser.add_argument(
         "--reprioritize",
         action="store_true",
         help="recompute seizure priority from the owner's thresholds (local, free)",
@@ -1498,6 +1547,7 @@ def main(argv: list[str] | None = None) -> int:
             drones_only=args.drones_only,
             seizures_only=args.seizures_only,
             unlocated_seizures=args.unlocated_seizures,
+            instruments=args.instruments,
         )
         print(f"Queued {n} document(s); the pipeline batches them.")
     return 0

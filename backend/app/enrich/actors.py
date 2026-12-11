@@ -21,7 +21,14 @@ created: when both own an alias, the curated actor gets the link. A rebuild then
 ACLED-created actors left with no events, children or designations, so adding a cited entry
 for a group ACLED codes separately moves its events onto the curated record.
 
+A name that matches no alias exactly is tried once more by its loose key (articles and
+prepositions dropped, words sorted; "cartel", "grupo" or "group" dropped too when two words
+remain), so "Cártel Jalisco Nueva Generación" finds the curated "Cartel de Jalisco Nueva
+Generacion". The loose key is used only when it points to exactly one actor.
+
 Re-run everything from stored attributes with ``python -m app.enrich.actors --rebuild``.
+``--merge KEEP DROP`` is the owner's correction for two records of one group: DROP's links,
+aliases and citations move to KEEP and DROP is deleted.
 """
 
 from __future__ import annotations
@@ -30,16 +37,18 @@ import argparse
 import datetime as dt
 import logging
 import re
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
+from dataclasses import field as dc_field
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.db.models import Actor, ActorAlias, Event, actor_events, designation_actors
+from app.db.models import Actor, ActorAlias, Annotation, Event, actor_events, designation_actors
 from app.db.session import session_factory
 from app.reference.normalize import normalize_alias
 
@@ -97,6 +106,22 @@ def split_actors(value: str | None) -> list[str]:
     return [p.strip() for p in (value or "").split(";") if p.strip()]
 
 
+_ARTICLES = frozenset({"de", "del", "el", "la", "los", "las", "the", "of"})
+_TYPE_WORDS = frozenset({"cartel", "carteles", "grupo", "group", "criminal", "organization",
+                         "organizacion"})  # fmt: skip
+
+
+def loose_key(name: str) -> str:
+    """The name with articles dropped and words sorted; type words dropped when two words remain.
+
+    "Cártel de Los Caballeros Templarios" and "Caballeros Templarios" share a key; "Los Reyes"
+    and "Los Reyes Cartel" do not (dropping "cartel" would leave one word).
+    """
+    words = [w for w in normalize_alias(clean_name(name)).split() if w not in _ARTICLES]
+    named = [w for w in words if w not in _TYPE_WORDS]
+    return " ".join(sorted(named if len(named) >= 2 else words))
+
+
 def _slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", normalize_alias(name)).strip("-")[:56] or "actor"
 
@@ -109,6 +134,7 @@ class ActorIndex:
     by_alias: dict[str, int]
     slugs: set[str]
     names: set[str]
+    loose: dict[str, set[int]] = dc_field(default_factory=dict)
 
     @classmethod
     def load(cls, session: Session) -> ActorIndex:
@@ -119,17 +145,28 @@ class ActorIndex:
             .order_by(_ACLED_CREATED.is_(True).desc(), ActorAlias.actor_id)
         ).all()
         aliases = {key: actor_id for key, actor_id in rows_by_owner}
-        rows = session.execute(select(Actor.slug, Actor.canonical_name)).all()
+        rows = session.execute(select(Actor.id, Actor.slug, Actor.canonical_name)).all()
+        loose: dict[str, set[int]] = defaultdict(set)
+        for actor_id, _, name in rows:
+            loose[loose_key(name)].add(actor_id)
+        for alias, actor_id in session.execute(select(ActorAlias.alias, ActorAlias.actor_id)):
+            loose[loose_key(alias)].add(actor_id)
         return cls(
             session=session,
             by_alias=aliases,
-            slugs={s for s, _ in rows},
-            names={normalize_alias(n) for _, n in rows},
+            slugs={s for _, s, _ in rows},
+            names={normalize_alias(n) for _, _, n in rows},
+            loose=dict(loose),
         )
 
     def match(self, name: str) -> int | None:
         key = normalize_alias(name)
-        return self.by_alias.get(key) if key else None
+        if not key:
+            return None
+        if (hit := self.by_alias.get(key)) is not None:
+            return hit
+        owners = self.loose.get(loose_key(name), set())
+        return next(iter(owners)) if len(owners) == 1 else None
 
     def _unique_slug(self, name: str) -> str:
         base = _slugify(name)
@@ -167,6 +204,7 @@ class ActorIndex:
         self.session.add(actor)
         self.session.flush()
         self.names.add(normalize_alias(canonical))
+        self.loose.setdefault(loose_key(name), set()).add(actor.id)
         for alias in {name, raw}:
             key = normalize_alias(alias)
             if key and key not in self.by_alias:
@@ -261,16 +299,95 @@ def rebuild(session: Session, batch: int = 2000) -> int:
     return total
 
 
+_MOVE_PERSON_LINKS = """
+UPDATE person_organizations p SET actor_id = :keep WHERE actor_id = :drop
+AND NOT EXISTS (SELECT 1 FROM person_organizations q WHERE q.actor_id = :keep
+  AND q.person_id = p.person_id AND q.role IS NOT DISTINCT FROM p.role
+  AND q.document_id IS NOT DISTINCT FROM p.document_id
+  AND q.designation_id IS NOT DISTINCT FROM p.designation_id)"""
+_MOVE_LINKS = (
+    # (table, key columns other than actor_id): copy DROP's rows to KEEP unless KEEP has the
+    # same row, then delete what is left of DROP's.
+    ("actor_events", ("event_id", "role")),
+    ("designation_actors", ("designation_id",)),
+)
+
+
+def _count(session: Session, sql: str, params: dict[str, int]) -> int:
+    result = session.execute(text(sql), params)
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+def merge(session: Session, keep: int, drop: int, why: str) -> dict[str, int]:
+    """Owner correction: actor DROP is the same group as KEEP. Every link, alias and citation
+    moves to KEEP (none is lost) and DROP is deleted. Recorded as a note on KEEP."""
+    if keep == drop:
+        raise ValueError("an actor cannot be merged into itself")
+    kept, dropped = session.get(Actor, keep), session.get(Actor, drop)
+    if kept is None or dropped is None:
+        raise ValueError(f"no actor {keep if kept is None else drop}")
+    params = {"keep": keep, "drop": drop}
+    moved: dict[str, int] = {}
+    for table, cols in _MOVE_LINKS:  # fixed table and column names, never user input
+        names = ", ".join(cols)
+        sql = (
+            f"INSERT INTO {table} (actor_id, {names}) SELECT :keep, {names} "  # noqa: S608
+            f"FROM {table} WHERE actor_id = :drop ON CONFLICT DO NOTHING"
+        )
+        moved[table] = _count(session, sql, params)
+    moved["person_organizations"] = _count(session, _MOVE_PERSON_LINKS, params)
+    moved["claims"] = _count(
+        session, "UPDATE claims SET actor_id = :keep WHERE actor_id = :drop", params
+    )
+    moved["notes"] = _count(
+        session, "UPDATE annotations SET target_id = :keep "
+        "WHERE target_table = 'actors' AND target_id = :drop", params,
+    )  # fmt: skip
+    moved["children"] = _count(
+        session, "UPDATE actors SET parent_id = :keep WHERE parent_id = :drop AND id <> :keep",
+        params,
+    )  # fmt: skip
+    aliases = [
+        (a.alias, a.alias_normalized, a.language, a.sources)
+        for a in session.scalars(select(ActorAlias).where(ActorAlias.actor_id == drop))
+    ]
+    aliases.append(
+        (dropped.canonical_name, normalize_alias(dropped.canonical_name), None, dropped.sources)
+    )
+    have = set(session.scalars(select(ActorAlias.alias_normalized).where(
+        ActorAlias.actor_id == keep)))  # fmt: skip
+    moved["aliases"] = 0
+    for alias, key, language, sources in aliases:
+        if key and key not in have:
+            have.add(key)
+            session.add(ActorAlias(actor_id=keep, alias=alias, alias_normalized=key,
+                                   language=language, sources=sources))  # fmt: skip
+            moved["aliases"] += 1
+    kept.sources = list(kept.sources) + [s for s in dropped.sources if s not in kept.sources]
+    name = dropped.canonical_name
+    session.delete(dropped)
+    note = f"Merged actor {drop} ({name}) into this record: {why}"
+    session.add(Annotation(target_table="actors", target_id=keep, body=note))
+    session.flush()
+    return moved
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.enrich.actors")
     parser.add_argument("--rebuild", action="store_true", help="relink every event")
+    parser.add_argument("--merge", nargs=2, type=int, metavar=("KEEP", "DROP"),
+                        help="owner correction: DROP is the same group as KEEP")  # fmt: skip
+    parser.add_argument("--why", default="same group, another spelling", help="with --merge")
     args = parser.parse_args(argv)
     configure_logging(get_settings().log_level)
-    if not args.rebuild:
-        parser.error("nothing to do (use --rebuild)")
+    if not (args.rebuild or args.merge):
+        parser.error("nothing to do (use --rebuild or --merge)")
     with session_factory()() as session, session.begin():
-        n = rebuild(session)
-    log.info("relinked %d actor-event links", n)
+        if args.merge:
+            keep, drop = args.merge
+            print(f"Merged actor {drop} into {keep}: {merge(session, keep, drop, args.why)}")
+        if args.rebuild:
+            log.info("relinked %d actor-event links", rebuild(session))
     return 0
 
 

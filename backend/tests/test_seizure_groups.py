@@ -38,7 +38,9 @@ def _item(
     ("substance", "fam"),
     [("contraband fuel", "fuel"), ("contraband <hydrocarbon mixture>", "fuel"),
      ("Cocaína", "cocaine"), ("crystal methamphetamine", "methamphetamine"),
-     ("AR-15 rifles", "firearms"), ("explosive devices for drones", "explosives")],
+     ("AR-15 rifles", "firearms"), ("explosive devices for drones", "explosives"),
+     ("contraband Cessna aircraft", "aircraft"), ("drones", "drones"),
+     ("monetary instruments", "instruments"), ("pagarés", "instruments"), ("cash", "cash")],
 )  # fmt: skip
 def test_families(substance: str, fam: str) -> None:
     assert sg.family(substance) == fam
@@ -107,6 +109,38 @@ def test_other_state_other_week_or_other_quantity_never_link() -> None:
     far = Doc(5, [_item(5, 5, "cocaine", "kg", "400", day=2)])
     assert not sg.same_seizure(a, far, False)
     assert sg.same_seizure(a, far, True)
+
+
+def _chem(i: int, doc: int, chem: str, unit: str, qty: str, day: int = 0) -> Item:
+    item = _item(i, doc, "precursor", unit, qty, day, state="MX-SIN")
+    item.chem = chem
+    return item
+
+
+def test_an_official_follow_up_days_later_links_on_several_distinctive_items() -> None:
+    press = Doc(1, [_chem(1, 1, "hydrochloric acid", "l", "30600"),
+                    _chem(2, 1, "toluene", "l", "13200")])  # fmt: skip
+    fgr = Doc(2, [_chem(3, 2, "hydrochloric acid", "l", "30599.995", day=3),
+                  _chem(4, 2, "toluene", "l", "13199.995", day=3)])  # fmt: skip
+    assert len(sg.same_seizure(press, fgr, shared_cluster=False)) == 2
+    # One distinctive item is not enough that far apart, nor is any match past a week.
+    one = Doc(3, [_chem(5, 3, "hydrochloric acid", "l", "30600", day=3)])
+    assert not sg.same_seizure(press, one, shared_cluster=True)
+    late = Doc(4, [_chem(6, 4, "hydrochloric acid", "l", "30600", day=8),
+                   _chem(7, 4, "toluene", "l", "13200", day=8)])  # fmt: skip
+    assert not sg.same_seizure(press, late, shared_cluster=True)
+
+
+def test_named_chemicals_must_agree_across_languages() -> None:
+    assert sg.same_chemical("ácido acético glacial", "glacial acetic acid")
+    assert sg.same_chemical("N-Methyl Formamide", "N-metilformamida")
+    assert sg.same_chemical("sodium hydroxide, acetone", "caustic soda")
+    assert sg.same_chemical(None, "toluene")
+    assert not sg.same_chemical("toluene", "methanol")
+    assert not sg.same_chemical("N,N-dimethylformamide", "methanol")  # no stray "n" key
+    a = Doc(1, [_chem(1, 1, "toluene", "l", "13200")])
+    b = Doc(2, [_chem(2, 2, "methanol", "l", "13400")])  # quantities within tolerance
+    assert not sg.same_seizure(a, b, shared_cluster=True)
 
 
 # --------------------------------------------------------------------------- database

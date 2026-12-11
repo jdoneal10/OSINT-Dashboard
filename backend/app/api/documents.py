@@ -114,7 +114,7 @@ class SeizureOut(BaseModel):
     low_priority: bool  # owner priority framework: small drug amount or contraband
     conveyance: str | None = None  # extract-v16 rule S7: how traffickers moved it
     concealment: str | None = None  # how traffickers hid it
-    currency: str | None = None  # cash only, ISO 4217 (extract-v17)
+    currency: str | None = None  # cash and monetary instruments, ISO 4217 (extract-v17, v18)
     confidence: float | None
     credibility: int | None
     llm_model: str | None
