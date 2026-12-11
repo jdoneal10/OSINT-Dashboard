@@ -109,7 +109,7 @@ docs/            architecture.md, data-sources.md, decisions/ (ADRs)
 - **Ingesters are idempotent.** Upsert on a stable source key; re-running a pull never duplicates rows. Store every raw pull in `data/raw/<source>/<date>/` before parsing.
 - **Living sources.** ACLED edits and deletes events — reconcile via its deleted endpoint. CBP figures are revised until fiscal-year close — store monthly snapshots, never overwrite history silently.
 - **Every ingester has fixture-based tests** using recorded responses, so upstream format changes fail a test instead of corrupting data.
-- **Provenance on every record:** `source_id`, `retrieved_at`, original URL, and a confidence score. Derived records link back to the documents they came from.
+- **Provenance on every record:** `source_id`, `retrieved_at`, original URL, and a confidence score. Derived records link back to the documents they came from. Published statistics (CBP, Comtrade, ATF) carry their source's Admiralty grade instead of a per-record confidence (ADR 0020).
 - **Geography:** store points as PostGIS `geography(Point, 4326)`; attach admin1/admin2 codes; record geocode precision.
 - Small, reviewable commits. Write tests alongside code. Add an ADR in `docs/decisions/` for any decision that changes scope, sources, or data handling.
 

@@ -128,7 +128,7 @@ The list shows distinct outlets and, separately, articles. Outlets reprint one a
   - A deleted person reported again later without a U.S. nexus is stored again, because nothing about them is kept to recognize them.
   - A bare surname that another person cited by the same text shares is left alone, since it may be theirs.
   - The Sonnet analysis reads a document's title when it has no summary. A title naming a U.S. person can therefore reach a new cluster judgment.
-  - The database dumps in `data/raw/_backups/` (2026-11-22) still hold the U.S. person records of that date. Deleting them is the owner's decision.
+  - The 15 database dumps of 2026-11-22 in `data/raw/_backups/` held the U.S. person records of that date. On the owner's decision they were deleted on 2026-12-11, after a fresh dump of the current database, which holds no U.S. persons, was taken and checked.
 - **Applied 2026-12-10 before the review fixes.** The first purge withheld event quotes but not claim quotes or the quotes on other people's claims in the same articles, and the names are now gone. 33 of the 54 affected documents are known from their rewritten text, and they carry 120 quotes on the remaining people. Re-extracting those documents under the current code rebuilds every derived record without the names. This needs the worker restarted first, because the running worker still has the old code.
 
 ### Review fixes (2026-12-11, the owner's project check)
