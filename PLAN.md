@@ -19,9 +19,24 @@ A personal, unclassified OSINT workspace that collects, geolocates, and analyzes
 
 Panels serve these goals; they are not goals in themselves. A new source does not need a panel of its own, and views will be consolidated as the analysis matures.
 
-## Status (2026-12-07)
+## Status (2026-12-11)
 
-**Where we are.** Phases 0–2 are complete (the Phase 2 extraction gate passed on 2026-11-19 at 88.1% strict precision). **Phase 3 passed its gate with caveats on 2026-11-29** (owner decision; PR #5). **Phase 3b closed on 2026-12-07** (owner decision; news precision 57/57, see below). Phase 4 is next. The Phase 3 gate:
+**Where we are.** Phases 0–2 are complete (the Phase 2 extraction gate passed on 2026-11-19 at 88.1% strict precision). **Phase 3 passed its gate with caveats on 2026-11-29** (owner decision; PR #5). **Phase 3b closed on 2026-12-07** (owner decision; news precision 57/57, see below). **Phase 4 passed its gate with caveats on 2026-12-11** (owner decision 26; `docs/evaluations/2026-12-11-phase4-exit-review.md`). Phase 5 is next.
+
+| Phase 4 exit criterion | State |
+|---|---|
+| IR 4 answerable, with confidence and caveats | Met: 54 watchlist HS codes with Comtrade imports and six mirror partners. "Through which ports" is met but thin: 27 counted-once seizures at five Mexican airports |
+| IR 5 answerable, with confidence and caveats | Met: CBP flow shares, attacks on state forces, deduplicated news seizures, stated methods, and ATF southbound firearm traces |
+| Route shifts from TCO-side indicators only | Met: all nine route families audited against decision 21 and hard rule 4 |
+
+**Caveats carried forward from the Phase 4 gate:**
+- Port evidence is thin: no seaport seizure has been reported since collection began, and Tijuana and Cancún airports are not on the corridor graph.
+- The corridor graph has no Gulf or Texas corridors and no southbound firearm edges.
+- About 17% of seizures state a smuggling method; news-seizure and method series are too short for change points.
+- China's Comtrade figures end in December 2024, and 20 watchlist codes are visible only as mirror trade.
+- The 34 designations recorded since 2026-12-09 have no actor links (IR 6).
+
+The Phase 3 gate:
 
 | Phase 3 exit criterion | State |
 |---|---|
@@ -38,8 +53,8 @@ Panels serve these goals; they are not goals in themselves. A new source does no
 **Built in Phase 3b (2026-11-29 to 12-07):** carrier tags and claim records (`extract-v14`, `uxs-v6`); the drone-records CSV export; the IR 8 collection-gap table; map snapshots; seizure deduplication (ADR 0017); the Mexico infrastructure layer (ADR 0018); news sitemaps in place of stalled GDELT feeds; new and restored outlets (ADR 0010 amendments 6–11).
 
 **Next, in order:**
-1. **Merge Phase 3b** (PR #6), then start Phase 4 on a fresh branch.
-2. **Phase 4** (precursors and routes), with TCO-side route indicators only (decision 21).
+1. **Merge Phase 4** (`phase-4` into `main`), then start Phase 5 on a fresh branch.
+2. **Phase 5** (Central America, analysis and alerts), starting with the Phase 4 caveats that fit it: designation–actor links and the missing corridors.
 3. **ADR 0015 follow-ups:** weekly layer 3 notes once candidates have run two weeks (from about 2026-12-12); news phrases start when that corpus has 100 older records (about late December).
 4. **Owner exports:** the PiX organization dataset; earlier PiX event history if available.
 
@@ -250,6 +265,8 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 
 **Exit criteria:** IR 4 and IR 5 answerable from the dashboard with documented confidence and caveats; route shifts shown from TCO-side indicators only.
 
+**Exit (2026-12-11, owner decision 26): passed with caveats.** Both IRs are answerable. The one gap the review found, Mexican port seizures missing from the corridor graph, was fixed the same day. The five caveats carried forward are in the status section; the evidence is in `docs/evaluations/2026-12-11-phase4-exit-review.md`.
+
 ### Phase 5 — Central America + analysis and alerts (2–3 weeks)
 - AOI expands to Central America and maritime approaches; USCG/JIATF-South interdictions
 - Actor profiles; alert rules with local macOS notifications
@@ -304,3 +321,4 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 | 23 | Phase 4 watchlist adds goods TCOs procure, tied to existing IRs: drone components (IR 8), crypto-mining hardware (IR 9) and southbound firearms and ammunition (IR 5, with ATF trace figures). Framed by IR, not by U.S. export-control status, since most of these goods ship uncontrolled; trade data shows market size, not diversion. TCO cyber activity is not added (no IR) | 2026-12-07 |
 | 24 | The dashboard's end state is analysis that answers the IRs, with expert-level recommendations (the owner decides). Automated executive-level visuals of that analysis come next. New sources feed the analysis; they do not each need a panel, and views will be consolidated as needed | 2026-12-09 |
 | 25 | No person record for a U.S. person: reported U.S. citizen, resident or U.S.-located, unless only a foreign nationality is reported (EO 12333's presumption kept); derived text describes them by role. Person records that are one person with moderate or high confidence merge automatically, each merge recorded and splittable. Hard rule 3 revised (ADR 0013 amendment 3) | 2026-12-10 |
+| 26 | Phase 4 gate passed with caveats: IR 4 and IR 5 answerable, route shifts from TCO-side indicators only. Carried forward: thin port evidence, an incomplete corridor graph (Gulf, Texas, southbound firearms), about 17% method coverage, the Comtrade mirror lag, and missing designation–actor links | 2026-12-11 |
