@@ -23,9 +23,9 @@ import datetime as dt
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from decimal import Decimal
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, get_args
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select, true
@@ -49,9 +49,9 @@ from app.db.models import (
     seizure_documents,
 )
 from app.db.session import session_factory
-from app.enrich import person_guard, persons, text_guard
+from app.enrich import person_guard, persons, text_guard, us_persons
 from app.enrich.actors import ActorIndex
-from app.enrich.geocode import geocode, in_aoi
+from app.enrich.geocode import area_names, geocode, in_aoi
 from app.enrich.llm import batch as llm_batch
 from app.enrich.llm.client import BudgetPausedError, Gateway, Provenance
 from app.enrich.llm.pricing import HAIKU
@@ -84,9 +84,16 @@ log = logging.getLogger(__name__)
 #     spreads, kept apart from events (ADR 0016 F8 and §4; PLAN.md decision 20)
 # v15: same instructions; the schema allows 20 events and 50 seizures (was 10 and 30).
 #     Roundup articles with 13 events and 40 seizures were quarantined (2026-12-07).
+# v16: seizure conveyance and concealment (rule S7): how traffickers moved and hid an item,
+#     never how authorities found it (PLAN.md decision 21, smuggling methods by corridor)
 #     `make reextract` would now queue v14 documents too; they need it only if they were
 #     quarantined, so run it with that in mind
-PROMPT_VERSION = "extract-v15"
+# v17: commercial air conveyances (air_cargo, air_passenger), so airport seizures (ANAM:
+#     AICM, AIFA, Cancún) are no longer forced into light_aircraft, parcel or other; a
+#     currency code on cash seizures; rule S1 names apócrifo and pirata goods as counterfeit
+# v18: monetary instruments (cheques, promissory notes, money orders) are their own substance,
+#     never cash; ANAM releases about undeclared cheques were stored as cash (2026-12-11)
+PROMPT_VERSION = "extract-v18"
 # The owner's labels are on v9, and v10 differs from it only in dates. The labeling top-up
 # and `make eval` stay on v9 until the owner moves them, and `make reextract` leaves v9
 # records alone: their dates are fixed by reviewed correction, not by replacing the records.
@@ -248,6 +255,21 @@ class ExtractedEvent(BaseModel):
 SeizureUnit = Literal["kg", "lb", "g", "l", "units", "pills", "packages", "doses", "other"]
 
 
+# How traffickers moved and hid a seized item (rule S7; PLAN.md decision 21). Never how the
+# authorities found it: inspections, scanners, dogs, checkpoints and patrols are not methods.
+Conveyance = Literal[
+    "tunnel", "semi_submersible", "go_fast_boat", "other_vessel", "shipping_container",
+    "cargo_truck", "passenger_vehicle", "bus", "rail", "light_aircraft", "air_cargo",
+    "air_passenger", "drone", "parcel_or_courier", "on_foot", "other", "not_stated",
+]  # fmt: skip
+Concealment = Literal[
+    "hidden_compartment", "among_legitimate_cargo", "disguised_as_other_goods", "on_body",
+    "not_hidden", "not_stated",
+]  # fmt: skip
+CONVEYANCES: tuple[str, ...] = get_args(Conveyance)
+CONCEALMENTS: tuple[str, ...] = get_args(Concealment)
+
+
 class ExtractedSeizure(BaseModel):
     seizure_date: str | None = Field(
         default=None, description="YYYY-MM-DD of the seizure itself, or null"
@@ -270,6 +292,17 @@ class ExtractedSeizure(BaseModel):
         "without a weight; 'units' for firearms, rounds, magazines and other counted items",
     )
     seizing_agency: str | None = Field(default=None, description="Agency or force, not a person")
+    currency: str | None = Field(
+        default=None,
+        description="Cash or monetary instruments only: ISO 4217 code of the currency (USD, "
+        "MXN, EUR); null if not stated or not money",
+    )
+    conveyance: Conveyance = Field(
+        default="not_stated", description="Rule S7: how traffickers moved this item"
+    )
+    concealment: Concealment = Field(
+        default="not_stated", description="Rule S7: how traffickers hid this item"
+    )
     description: str
 
 
@@ -446,7 +479,9 @@ Mexico, Central America or the U.S. border region; human smuggling or migrant sm
 use of unmanned systems (rule 11) or criminal interaction with the electrical grid (rule 12); \
 threats to the border (rule 9); actions against criminal groups operating in the region (arrests, \
 prosecutions, extraditions, sanctions, designations), wherever they happen; seizures of drugs, \
-precursors, weapons or cash linked to the region; or U.S.-Mexico border context: border-security \
+precursors, weapons or cash linked to the region (a seizure or arrest in Mexico, Central America \
+or the border region counts even when no criminal group is named); or U.S.-Mexico border \
+context: border-security \
 policy, crossing and port-of-entry developments (closures, customs cooperation, trade-fraud \
 enforcement) and official border enforcement statistics (context only: no events, see rule 10). \
 Set it to false, with empty lists, for: ordinary politics, business, sport or entertainment; crime \
@@ -591,14 +626,19 @@ outlet, hearing or agency), else null.
 
 SEIZURE RULES
 S1. Not seizures: auctions, forfeiture, return or destruction of goods seized earlier; \
-counterfeit or trademark-infringing goods; vehicles, property, jewelry or livestock taken from \
+counterfeit or trademark-infringing goods (apócrifo, pirata, falsificado), even at a port or \
+customs post; vehicles, property, jewelry or livestock taken from \
 suspects (mention them in description only). Court hearings or charges that mention an \
 earlier seizure do not create a new one unless the article itself reports that seizure.
 S2. One record per item category. Split a mixed load into separate records: each drug on its \
 own; firearms; ammunition (rounds or cartridges); magazines; explosives (grenades, IEDs, \
-launchers); cash; precursor chemicals. A rifle with two loaded magazines is three records: \
-firearms 1, magazines 2, ammunition = the rounds stated. Never add different items together \
-and never give a combined total as one item's quantity.
+launchers); cash; monetary instruments; precursor chemicals. A rifle with two loaded \
+magazines is three records: firearms 1, magazines 2, ammunition = the rounds stated. Never \
+add different items together and never give a combined total as one item's quantity. \
+Cash is banknotes and coins only. Cheques, promissory notes (pagarés), money orders, bearer \
+bonds and other documents to be cashed (documentos cobrables) are substance "monetary \
+instruments", never cash; "cheques y efectivo por 260 mil dólares" with no split is one \
+monetary instruments record of the total.
 S3. substance: use one of the SEIZURE SUBSTANCES names when it fits. Translate street or \
 Spanish names ("cristal", "hielo", "crystal" = methamphetamine; "mota", "marihuana" = \
 marijuana; "goma de opio" = opium gum; "pastillas de fentanilo", "M30" = fentanyl, unit \
@@ -620,15 +660,48 @@ mil" = 31856000; "dos mil" = 2000. In Spanish text a dot or space can separate t
 ("1.250 kilos" = 1250 kg) and a comma can be the decimal mark ("2,5 kg" = 2.5 kg); read it \
 from context. "About", "more than" or "nearly" a figure: use the figure.
    - Pills or tablets: unit pills. Doses: unit doses. Firearms, rounds, magazines, \
-grenades, drones: unit units. Cash: the amount, unit units, with the currency in description.
+grenades, drones: unit units. Cash and monetary instruments: the amount, unit units, and \
+currency as its ISO 4217 code (dólares or USD = USD; pesos = MXN; euros = EUR). One record \
+per currency; currency null when the text does not name it.
    - No figure stated: quantity null, unit null (or "packages" per above). Never invent one.
 S6. seizure_date is the day of the seizure. If the text only gives the day it was \
 announced, use null.
+S7. conveyance and concealment: how the traffickers moved and hid this item, as the text \
+reports it. Never how the authorities found it: an inspection, scanner, dog, checkpoint, \
+patrol or tip is not a method and is never recorded here.
+   - conveyance: tunnel (cross-border or underground tunnel); semi_submersible; go_fast_boat \
+(lancha, panga, speedboat); other_vessel (fishing boat, cargo ship, yacht); \
+shipping_container (sea container at a port); cargo_truck (tractor-trailer, tráiler, box \
+truck, freight pickup); passenger_vehicle (car, SUV, pickup or motorcycle carrying \
+people); bus (any passenger or commercial bus, its luggage hold included, whether a \
+passenger or the driver carried the item); rail; light_aircraft (avioneta, ultralight, \
+helicopter: a private or small aircraft, never a commercial flight); air_cargo (commercial air \
+freight: an airline's cargo hold, an air cargo terminal, carga aérea or courier freight \
+consolidated on a cargo flight); air_passenger (carried by a passenger on a commercial flight, in\
+ checked or carry-on baggage or on the body); drone; parcel_or_courier (mail, paquetería, \
+courier, envío postal; an individual parcel even when it travels by air); on_foot (backpackers, \
+body carriers, pedestrians crossing); other (a stated means that fits none of these). \
+not_stated when the text does not say, or the item was found at a home, lab, warehouse, \
+field or stash site. One value per item: the means that carried it when it was seized.
+   - concealment: hidden_compartment (doble fondo, modified tank, false wall, a built or \
+altered space); among_legitimate_cargo (inside produce, furniture or another commercial \
+load); disguised_as_other_goods (labeled or packed as something else); on_body (taped to or \
+worn by a person); not_hidden (in plain view, or in ordinary bags, suitcases, boxes or a \
+cooler with nothing to disguise it); not_stated.
 
 SEIZURE SUBSTANCES
 fentanyl; methamphetamine; cocaine; heroin; marijuana; opium gum; unidentified drug; \
 precursor chemicals; firearms; ammunition; magazines; explosives; drones; cash; \
-crypto-mining equipment; contraband <goods>"""
+monetary instruments; crypto-mining equipment; contraband <goods>"""
+
+
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
+
+
+def currency_code(value: str | None) -> str | None:
+    """An ISO 4217-shaped code, or None (the model may write "usd" or "US dollars")."""
+    code = (value or "").strip().upper()
+    return code if _CURRENCY.match(code) else None
 
 
 def build_system(session: Session) -> str:
@@ -710,7 +783,22 @@ _SUBSTANCE_SYNONYMS = {
     "cryptocurrency mining rigs": "crypto-mining equipment",
     "bitcoin mining equipment": "crypto-mining equipment",
     "equipo de minería de criptomonedas": "crypto-mining equipment",
+    "ketamina": "ketamine",
+    "cheque": "monetary instruments",
+    "cheques": "monetary instruments",
+    "check": "monetary instruments",
+    "checks": "monetary instruments",
+    "pagaré": "monetary instruments",
+    "pagarés": "monetary instruments",
+    "pagare": "monetary instruments",
+    "pagares": "monetary instruments",
+    "promissory note": "monetary instruments",
+    "promissory notes": "monetary instruments",
+    "money order": "monetary instruments",
+    "money orders": "monetary instruments",
+    "monetary instrument": "monetary instruments",
 }
+MONEY = frozenset({"cash", "monetary instruments"})  # the substances that carry a currency
 _UNIDENTIFIED = (
     "illicit substance",
     "unknown substance",
@@ -736,6 +824,10 @@ def canonical_substance(raw: str) -> str:
     name = name.removeprefix("unspecified ").removeprefix("unidentified ").removeprefix("unknown ")
     if name in _SUBSTANCE_SYNONYMS:
         return _SUBSTANCE_SYNONYMS[name]
+    # "contraband promissory notes": money is never contraband goods (extract-v18)
+    bare = name.removeprefix("contraband ").strip("<> ")
+    if _SUBSTANCE_SYNONYMS.get(bare) in MONEY:
+        return _SUBSTANCE_SYNONYMS[bare]
     if "precursor" in name or "chemical" in name:
         return name
     if name in {"drug", "drugs", "substance", "substances"} or name.startswith(_UNIDENTIFIED):
@@ -820,11 +912,20 @@ def _actor_ids(
     return out
 
 
-def _named(ex: Extraction, text: str) -> tuple[list[str], dict[str, str]]:
-    """The people free text may name, and corrections for names the text does not contain."""
+def _named(
+    ex: Extraction, text: str, us: Container[int] = ()
+) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """The people free text may name, corrections for names the text does not contain, and
+    the U.S. persons (``ex.persons`` indices ``us``) it describes by role instead (ADR 0013
+    amendment 3)."""
     listed: list[str] = []
     renamed: dict[str, str] = {}
-    for p in ex.persons:
+    by_role: dict[str, str] = {}
+    for i, p in enumerate(ex.persons):
+        if i in us:
+            phrase = us_persons.role_phrase(p.role, p.nationality)
+            by_role |= {v: phrase for v in (p.name, *p.aliases) if v.strip()}
+            continue
         if p.reported_minor:
             continue
         aliases = [a for a in p.aliases if person_guard.in_text(a, text)]
@@ -832,7 +933,7 @@ def _named(ex: Extraction, text: str) -> tuple[list[str], dict[str, str]]:
             listed += [name, *aliases]
             if name != p.name:
                 renamed[p.name] = name
-    return listed, renamed
+    return listed, renamed, by_role
 
 
 def store_extraction(
@@ -861,12 +962,14 @@ def store_extraction(
     session.execute(delete(Claim).where(Claim.document_id == doc.id))
     prior = persons.prior_records(session, doc.id)
     persons.clear_document(session, doc.id)  # person_events also go with the events above
-    listed, renamed = _named(ex, shown_text(doc))
+    listed, renamed, by_role = _named(
+        ex, shown_text(doc), persons.us_person_indices(session, ex.persons, shown_text(doc), prior)
+    )
 
     def safe(value: str) -> str:
         for wrong, right in renamed.items():
             value = value.replace(wrong, right)
-        return text_guard.clean_text(value, listed)
+        return text_guard.clean_text(us_persons.describe_by_role(value, by_role, listed), listed)
 
     doc.translated_text = safe(ex.summary_en)
     for k, v in llm.items():
@@ -885,6 +988,9 @@ def store_extraction(
         when, exact = _date(e.event_date, fallback_date)
         geo = geocode(session, place=e.location.place, municipality=e.location.municipality,
                       state=e.location.state, country=e.location.country)  # fmt: skip
+        state_name, municipality_name = (
+            area_names(session, geo.admin1_code, geo.admin2_code) if geo else (None, None)
+        )
         kind, theft = grid_fields(e)
         uxs = e.uxs
         if uxs is not None and government_drone(e.description):
@@ -920,8 +1026,8 @@ def store_extraction(
             energy_indicators=list(dict.fromkeys(e.energy_indicators)),
             admin1_code=geo.admin1_code if geo else None,
             admin2_code=geo.admin2_code if geo else None,
-            admin1_name=e.location.state,
-            admin2_name=e.location.municipality,
+            admin1_name=state_name or e.location.state,
+            admin2_name=municipality_name or e.location.municipality,
             location_name=e.location.place,
             geo_precision=geo.precision if geo else None,
             time_precision=_PRECISION[e.date_precision] if exact else 3,
@@ -929,7 +1035,9 @@ def store_extraction(
                 "perpetrators": e.perpetrators,
                 "targets": e.targets,
                 "injured": e.injured,
-                "evidence": text_guard.clean_quote(e.evidence, listed),
+                "evidence": us_persons.withhold(
+                    text_guard.clean_quote(e.evidence, listed), by_role, listed
+                ),
                 "location": e.location.model_dump(),
                 "geocode_match": geo.matched if geo else None,
             },
@@ -949,6 +1057,7 @@ def store_extraction(
         geo = geocode(session, place=s.location.place, municipality=s.location.municipality,
                       state=s.location.state, country=s.location.country)  # fmt: skip
         quantity = Decimal(str(s.quantity)) if s.quantity is not None else None
+        sz_substance = canonical_substance(s.substance)
         sz = Seizure(
             source_id=doc.source_id,
             source_key=f"{prefix}s{i}",
@@ -957,16 +1066,20 @@ def store_extraction(
             confidence=confidence,
             seizure_date=when,
             geom=func.ST_GeogFromText(geo.ewkt) if geo else None,
-            substance=canonical_substance(s.substance),
+            substance=sz_substance,
             chemical_class=", ".join(s.chemicals)[:64] or None,
             quantity=quantity,
             unit=s.unit,
             low_priority=seizure_low_priority(s.substance, quantity, s.unit),
             seizing_agency=s.seizing_agency,
+            currency=currency_code(s.currency) if sz_substance in MONEY else None,
+            conveyance=None if s.conveyance == "not_stated" else s.conveyance,
+            concealment=None if s.concealment == "not_stated" else s.concealment,
             node_id=geo.node_id if geo else None,
             country_iso3=geo.country_iso3 if geo else None,
             in_aoi=in_aoi(s.location.country, s.location.state),
             admin1_code=geo.admin1_code if geo else None,
+            location=s.location.model_dump(),
             **llm,
         )
         session.add(sz)
@@ -995,6 +1108,7 @@ def store_extraction(
     n_claims = store_claims(
         session, doc, source, ex.claims, listed=listed, safe=safe, actor_id=org_actor,
         model=model, tokens=tokens,
+        quote=lambda q: us_persons.withhold(q, by_role, listed),
     )  # fmt: skip
     return {"events": len(ex.events), "seizures": len(ex.seizures), "persons": n_persons,
             "claims": n_claims}  # fmt: skip
@@ -1102,8 +1216,11 @@ def store_claims(
     actor_id: Callable[[str], int | None],
     model: str,
     tokens: tuple[int, int],
+    quote: Callable[[str | None], str | None] = lambda q: q,
 ) -> int:
     """Store a document's claims, cited and graded, never as events (ADR 0016 §4).
+
+    ``quote`` withholds a quote that names a U.S. person (ADR 0013 amendment 3).
 
     A claim that ``claim_problem`` rejects is dropped and logged, not edited: rewording it
     could change who is said to have claimed what.
@@ -1129,7 +1246,7 @@ def store_claims(
                 cited_origin=claimant_role(c.cited_origin, listed) if c.cited_origin else None,
                 specificity=c.specificity,
                 actor_id=actor_id(c.organization) if c.organization else None,
-                evidence=person_guard.safe_quote(c.evidence, listed),
+                evidence=quote(person_guard.safe_quote(c.evidence, listed)),
                 reliability=citation.reliability,
                 credibility=citation.credibility,
                 llm_model=model,
@@ -1299,7 +1416,18 @@ DRONE_TEXT_PATTERN = (
 )
 
 
-def mark_for_reextraction(*, drones_only: bool = False) -> int:
+INSTRUMENT_TEXT_PATTERN = (
+    r"cheque|pagar[eé]|promissory|money order|giro postal|documentos? cobrables?"
+)
+
+
+def mark_for_reextraction(
+    *,
+    drones_only: bool = False,
+    seizures_only: bool = False,
+    unlocated_seizures: bool = False,
+    instruments: bool = False,
+) -> int:
     """Queue documents Haiku processed under an older prompt version (a backfill; batched).
 
     Covers documents it extracted and documents it judged not relevant. Documents whose
@@ -1307,7 +1435,13 @@ def mark_for_reextraction(*, drones_only: bool = False) -> int:
     skipped: re-extraction would replace those records, and their labels must keep judging
     the version they were made on. So are documents marked by ``mark_corrected``.
     ``drones_only`` limits the queue to documents whose title or text matches
-    ``DRONE_TEXT_PATTERN`` (the extract-v14 carrier and claim backfill).
+    ``DRONE_TEXT_PATTERN`` (the extract-v14 carrier and claim backfill); ``seizures_only``
+    to documents with a stored seizure (the extract-v16 smuggling-method backfill).
+    ``unlocated_seizures`` queues, under any prompt version but v9, documents with a seizure
+    that has no point and no stored location (extracted before ``Seizure.location``), so a
+    gazetteer fix reaches them; later ones are repaired by ``app.enrich.geocode --repair``.
+    ``instruments`` queues documents with a cash seizure whose text names a cheque, promissory
+    note or money order (the extract-v18 backfill: those were stored as cash).
     """
     corrected = select(Annotation.target_id).where(
         Annotation.target_table == "documents", Annotation.body.startswith(CORRECTED)
@@ -1324,9 +1458,29 @@ def mark_for_reextraction(*, drones_only: bool = False) -> int:
         docs = session.scalars(
             select(Document).where(
                 text.op("~*")(DRONE_TEXT_PATTERN) if drones_only else true(),
+                Document.id.in_(select(seizure_documents.c.document_id))
+                if seizures_only
+                else true(),
+                Document.id.in_(
+                    select(seizure_documents.c.document_id)
+                    .join(Seizure, Seizure.id == seizure_documents.c.seizure_id)
+                    .where(Seizure.geom.is_(None), Seizure.location.is_(None))
+                )
+                if unlocated_seizures
+                else true(),
+                Document.id.in_(
+                    select(seizure_documents.c.document_id)
+                    .join(Seizure, Seizure.id == seizure_documents.c.seizure_id)
+                    .where(Seizure.substance == "cash")
+                )
+                & text.op("~*")(INSTRUMENT_TEXT_PATTERN)
+                if instruments
+                else true(),
                 Document.pipeline_status.in_(("extracted", "filtered_out")),
                 Document.prompt_version.is_not(None),  # Haiku has seen it
-                Document.prompt_version.not_in((PROMPT_VERSION, LABELED_VERSION)),
+                Document.prompt_version.not_in(
+                    (LABELED_VERSION,) if unlocated_seizures else (PROMPT_VERSION, LABELED_VERSION)
+                ),
                 Document.id.not_in(labeled),
                 Document.id.not_in(grid_labeled),
                 Document.id.not_in(uxs_labeled),
@@ -1365,6 +1519,23 @@ def main(argv: list[str] | None = None) -> int:
         help="with --reextract: only documents about drones or other unmanned systems",
     )
     parser.add_argument(
+        "--seizures-only",
+        action="store_true",
+        help="with --reextract: only documents with a stored seizure (extract-v16 methods)",
+    )
+    parser.add_argument(
+        "--unlocated-seizures",
+        action="store_true",
+        help="with --reextract: documents with a seizure that has no point or stored location, "
+        "under any prompt version",
+    )
+    parser.add_argument(
+        "--instruments",
+        action="store_true",
+        help="with --reextract: documents with a cash seizure that name cheques or promissory "
+        "notes (extract-v18)",
+    )
+    parser.add_argument(
         "--reprioritize",
         action="store_true",
         help="recompute seizure priority from the owner's thresholds (local, free)",
@@ -1373,7 +1544,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.reprioritize:
         print(f"Updated priority on {reprioritize()} seizure(s).")
     if args.reextract:
-        n = mark_for_reextraction(drones_only=args.drones_only)
+        n = mark_for_reextraction(
+            drones_only=args.drones_only,
+            seizures_only=args.seizures_only,
+            unlocated_seizures=args.unlocated_seizures,
+            instruments=args.instruments,
+        )
         print(f"Queued {n} document(s); the pipeline batches them.")
     return 0
 

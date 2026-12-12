@@ -1,6 +1,7 @@
 import type * as maplibregl from 'maplibre-gl'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { api } from '../api/client'
 import { useAoi, useSaveSnapshotPng, useSnapshot, useSnapshots } from '../api/hooks'
 import type { Snapshot } from '../api/types'
 import { basemapAvailable } from '../components/map/basemap'
@@ -17,10 +18,11 @@ function SnapshotList() {
   return (
     <div className="space-y-4 p-6">
       <header>
-        <h1 className="text-ink-100 text-lg font-semibold">Map snapshots</h1>
+        <h1 className="text-ink-100 text-lg font-semibold">Snapshots</h1>
         <p className="text-ink-500 text-sm">
-          Chosen records on the dashboard map with the owner&apos;s analytic text. Specs live in
-          data/snapshots/ (kept local, never committed); Export saves the PNG beside its spec.
+          Map snapshots put chosen records on the dashboard map with the owner&apos;s analytic text;
+          analysis pages carry the scorecard and charts behind them. Specs live in data/snapshots/
+          (kept local, never committed), and each PNG is saved beside its spec.
         </p>
       </header>
       {list.isError && <p className="text-sm text-rose-400">{String(list.error)}</p>}
@@ -29,13 +31,32 @@ function SnapshotList() {
       )}
       <ul className="divide-ink-800 divide-y">
         {list.data?.map((s) => (
-          <li key={s.name} className="flex items-baseline justify-between py-2 text-sm">
-            <Link to={`/snapshots/${s.name}`} className="text-sky-300 hover:underline">
-              {s.title}
-            </Link>
-            <span className="text-ink-500 text-xs">
+          <li key={s.name} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+            <span className="flex items-baseline gap-2">
+              <span className="bg-ink-800 text-ink-300 rounded px-1.5 py-0.5 text-[10px] uppercase">
+                {s.kind === 'analysis' ? 'analysis' : 'map'}
+              </span>
+              <Link
+                to={s.kind === 'analysis' ? `/snapshots/page/${s.name}` : `/snapshots/${s.name}`}
+                className="text-sky-300 hover:underline"
+              >
+                {s.title}
+              </Link>
+            </span>
+            <span className="text-ink-500 shrink-0 text-xs">
               {s.name} ·{' '}
-              {s.png_saved_at ? `PNG saved ${s.png_saved_at.slice(0, 16)}` : 'not exported'}
+              {s.png_saved_at ? (
+                <a
+                  href={api.snapshotPngUrl(s.name, s.png_saved_at)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-sky-300 hover:underline"
+                >
+                  PNG {s.png_saved_at.slice(0, 16).replace('T', ' ')}
+                </a>
+              ) : (
+                'not exported'
+              )}
             </span>
           </li>
         ))}

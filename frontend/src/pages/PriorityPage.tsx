@@ -16,6 +16,7 @@ import { basemapAvailable } from '../components/map/basemap'
 import EventDetailCard from '../components/map/EventDetailCard'
 import OperationalMap from '../components/map/OperationalMap'
 import Panel from '../components/news/Panel'
+import DroneSupply from '../components/priority/DroneSupply'
 import { plural } from '../lib/format'
 import { toQuery } from '../lib/query'
 import {
@@ -303,6 +304,8 @@ function TopicView({
           <Claims />
         </Panel>
       )}
+
+      {topic === 'uxs' && <DroneSupply />}
     </>
   )
 }

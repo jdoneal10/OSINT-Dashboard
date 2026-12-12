@@ -295,6 +295,11 @@ export interface SeizureRecord {
   in_aoi: boolean
   /** Small drug amount or contraband (owner priority framework); hidden from the feed by default. */
   low_priority: boolean
+  /** How traffickers moved and hid the item, as reported (extract-v16 rule S7); null: not stated. */
+  conveyance?: string | null
+  concealment?: string | null
+  /** Cash and monetary instruments only: ISO 4217 code (extract-v17, v18). */
+  currency?: string | null
   confidence: number | null
   credibility: number | null
   llm_model: string | null
@@ -600,6 +605,9 @@ export interface PersonSummary {
   last_reported_on: string | null
   us_person: boolean
   disputed: boolean
+  /** Documents whose U.S.-person report matches this record's full name only: is it a
+   * namesake? The owner decides (ADR 0013 amendment 3). */
+  namesake_review?: number[]
 }
 
 export interface PersonPage {
@@ -639,6 +647,12 @@ export interface PersonRecord {
   /** Undo this to separate the record; null on the record whose name is shown. */
   merge_id: number | null
   into_id: number | null
+  /** Who linked it: the owner, the automatic pass (ADR 0013 amendment 3) or a relink. */
+  merged_by: 'owner' | 'auto' | 'relink' | null
+  confidence: 'high' | 'moderate' | null
+  /** What the records share, for an automatic merge. */
+  criteria: string[]
+  matched_with: number | null
 }
 
 export interface PersonDetail extends PersonSummary {
@@ -820,6 +834,8 @@ export interface Snapshot {
 export interface SnapshotSummary {
   name: string
   title: string
+  /** "map": a map snapshot spec; "analysis": a page with no map (scorecard and charts). */
+  kind: 'map' | 'analysis'
   modified: string
   png_saved_at: string | null
 }
@@ -857,4 +873,217 @@ export interface InfrastructureCategory {
   category: string
   sites: number
   major: number
+}
+
+// ---------------------------------------------------------------- Phase 4: precursors (ADR 0019)
+
+export interface WatchlistItemOut {
+  slug: string
+  name: string
+  role: string
+  ir: number
+  cas_number: string | null
+  control_status: string | null
+  notes: string | null
+  sources: { title: string; publisher: string; url: string; accessed: string; note?: string }[]
+}
+
+export interface PrecursorCode {
+  hs_code: string
+  hs_specific: boolean
+  roles: string[]
+  items: WatchlistItemOut[]
+  mexico_reports: boolean
+  mirror_reports: string[]
+  mirror_gap: boolean
+  last_period: string | null
+  mexico_last_12m_usd: number | null
+}
+
+export interface TradeSeries {
+  name: string
+  values: (number | null)[]
+}
+
+/** A cited policy event marked on the trade charts (data/reference/trade_events.yaml). */
+export interface TradeEvent {
+  slug: string
+  date: string
+  country: string
+  title: string
+  summary: string
+  sources: { title: string; publisher: string; url: string }[]
+}
+
+/** Mexico-reported imports from a partner against the partner's reported exports (USD). */
+export interface MirrorGap {
+  year: number
+  partner: string
+  mexico_reported: number
+  partner_reported: number
+  ratio: number | null
+  flag: boolean
+}
+
+export interface PrecursorAnalysis {
+  hs_code: string
+  origin: {
+    measure: 'usd' | 'kg'
+    quarters: string[]
+    shares: TradeSeries[]
+    tested: string[]
+    changes: { partner: string; quarter: string; before: number; after: number }[]
+    displacements: {
+      partner: string
+      quarter: string
+      drop: number
+      gains: { partner: string; rise: number }[]
+    }[]
+  }
+  mirror: MirrorGap[]
+  unit_values: {
+    median_usd_per_kg: number | null
+    rows: number
+    years: number[]
+    yearly: TradeSeries[]
+    outliers: {
+      period: string
+      partner: string
+      kg: number
+      usd: number
+      usd_per_kg: number
+      z: number
+    }[]
+  }
+  events: TradeEvent[]
+  notices: string[]
+}
+
+export interface RoleTotals {
+  role: string
+  ir: number
+  measure: 'usd' | 'kg'
+  unit: string
+  codes: string[]
+  years: number[]
+  partial_years: number[]
+  imports_by_partner: TradeSeries[]
+  by_code: { hs_code: string; names: string[]; total: number }[]
+  mirror: MirrorGap[]
+  events: TradeEvent[]
+  notices: string[]
+}
+
+export interface PrecursorTrade {
+  hs_code: string
+  measure: 'usd' | 'kg'
+  unit: string
+  periods: string[]
+  imports_by_partner: TradeSeries[]
+  mexico_total: TradeSeries
+  mirror: TradeSeries[]
+  events: TradeEvent[]
+  seizures: {
+    id: number
+    date: string
+    substance: string
+    quantity: number | null
+    unit: string | null
+    state: string | null
+  }[]
+  notices: string[]
+}
+
+// ---------------------------------------------------------------- Phase 4: route indicators (decision 21)
+
+export interface RouteFamily {
+  slug: string
+  label: string
+  unit: string
+  groups: string[]
+  group_names: Record<string, string>
+}
+
+export interface RouteIndicator {
+  family: RouteFamily
+  group: string
+  months: string[]
+  totals: number[]
+  nodes: {
+    slug: string
+    name: string
+    tested: boolean
+    shares: (number | null)[]
+    weight_shares: (number | null)[] | null
+  }[]
+  changes: { node: string; month: string; before: number; after: number; delta: number }[]
+  displacements: { node: string; month: string; drop: number; gains: [string, number][] }[]
+  method: string
+  notices: string[]
+}
+
+/** ATF trace counts for firearms recovered in Mexico, newest edition (ADR 0019 part 4). */
+export interface FirearmTraces {
+  title: string
+  as_of: string
+  url: string | null
+  editions: string[]
+  years: number[]
+  totals: number[]
+  us_sourced_share: number[]
+  source: { category: string; label: string; values: number[] }[]
+  types: { category: string; label: string; values: number[] }[]
+  previous: { as_of: string; totals: Record<string, number> } | null
+  caveats: string[]
+  attribution: string
+}
+
+/** A state-linked site from the PiX strategic-competition compilation (ADR 0011): context for
+ * the TCO views, never TCO activity. */
+export interface StrategicSite {
+  id: number
+  name: string
+  actor_name: string
+  actor_nation: string
+  actor_type: string | null
+  category: string
+  subcategory: string | null
+  status: string | null
+  city: string | null
+  location_precision: string | null
+  source_title: string | null
+  source_url: string | null
+  n_sources: number
+}
+
+export interface StrategicSiteCollection {
+  type: 'FeatureCollection'
+  features: {
+    type: 'Feature'
+    id: string
+    geometry: GeoJSON.Point
+    properties: StrategicSite & { drone_supply: boolean }
+  }[]
+  attribution: string
+  notice: string
+}
+
+export interface StrategicCorridorNodes {
+  radius_km: number
+  nodes: {
+    slug: string
+    name: string
+    node_type: string
+    sites: (StrategicSite & { distance_km: number })[]
+  }[]
+  attribution: string
+  notice: string
+}
+
+export interface StrategicDroneSupply {
+  states: { admin1_code: string; state: string; sites: StrategicSite[]; drone_events: number }[]
+  unplaced: number
+  events_note: string
+  attribution: string
+  notice: string
 }

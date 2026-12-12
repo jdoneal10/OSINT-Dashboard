@@ -13,9 +13,30 @@ A personal, unclassified OSINT workspace that collects, geolocates, and analyzes
 
 **Audience:** the owner, for personal use. Code and UI stay presentable to a professional audience.
 
-## Status (2026-12-07)
+**End state (owner, 2026-12-09; decision 24):**
+1. **Main goal:** advanced, critical analysis that answers the IRs, with expert-level recommendations for the owner to weigh.
+2. **After that:** automated executive-level visuals that present that analysis.
 
-**Where we are.** Phases 0–2 are complete (the Phase 2 extraction gate passed on 2026-11-19 at 88.1% strict precision). **Phase 3 passed its gate with caveats on 2026-11-29** (owner decision; PR #5). **Phase 3b closed on 2026-12-07** (owner decision; news precision 57/57, see below). Phase 4 is next. The Phase 3 gate:
+Panels serve these goals; they are not goals in themselves. A new source does not need a panel of its own, and views will be consolidated as the analysis matures.
+
+## Status (2026-12-11)
+
+**Where we are.** Phases 0–2 are complete (the Phase 2 extraction gate passed on 2026-11-19 at 88.1% strict precision). **Phase 3 passed its gate with caveats on 2026-11-29** (owner decision; PR #5). **Phase 3b closed on 2026-12-07** (owner decision; news precision 57/57, see below). **Phase 4 passed its gate with caveats on 2026-12-11** (owner decision 26; `docs/evaluations/2026-12-11-phase4-exit-review.md`). Phase 5 is next.
+
+| Phase 4 exit criterion | State |
+|---|---|
+| IR 4 answerable, with confidence and caveats | Met: 54 watchlist HS codes with Comtrade imports and six mirror partners. "Through which ports" is met but thin: 25 counted-once seizures at five Mexican airports |
+| IR 5 answerable, with confidence and caveats | Met: CBP flow shares, attacks on state forces, deduplicated news seizures, stated methods, and ATF southbound firearm traces |
+| Route shifts from TCO-side indicators only | Met: all nine route families audited against decision 21 and hard rule 4 |
+
+**Caveats carried forward from the Phase 4 gate:**
+- Port evidence is thin: no seaport seizure has been reported since collection began, and Tijuana and Cancún airports are not on the corridor graph.
+- The corridor graph has no Gulf or Texas corridors and no southbound firearm edges.
+- About 17% of seizures state a smuggling method; news-seizure and method series are too short for change points.
+- China's Comtrade figures end in December 2024, and 20 watchlist codes are visible only as mirror trade.
+- The 34 designations recorded since 2026-12-09 have no actor links (IR 6).
+
+The Phase 3 gate:
 
 | Phase 3 exit criterion | State |
 |---|---|
@@ -32,8 +53,8 @@ A personal, unclassified OSINT workspace that collects, geolocates, and analyzes
 **Built in Phase 3b (2026-11-29 to 12-07):** carrier tags and claim records (`extract-v14`, `uxs-v6`); the drone-records CSV export; the IR 8 collection-gap table; map snapshots; seizure deduplication (ADR 0017); the Mexico infrastructure layer (ADR 0018); news sitemaps in place of stalled GDELT feeds; new and restored outlets (ADR 0010 amendments 6–11).
 
 **Next, in order:**
-1. **Merge Phase 3b** (PR #6), then start Phase 4 on a fresh branch.
-2. **Phase 4** (precursors and routes), with TCO-side route indicators only (decision 21).
+1. **Merge Phase 4** (`phase-4` into `main`), then start Phase 5 on a fresh branch.
+2. **Phase 5** (Central America, analysis and alerts), starting with the Phase 4 caveats that fit it: designation–actor links and the missing corridors.
 3. **ADR 0015 follow-ups:** weekly layer 3 notes once candidates have run two weeks (from about 2026-12-12); news phrases start when that corpus has 100 older records (about late December).
 4. **Owner exports:** the PiX organization dataset; earlier PiX event history if available.
 
@@ -112,7 +133,7 @@ PostgreSQL + PostGIS  ◄──►  FastAPI  ◄──►  React + MapLibre/deck
 - `actors` + `actor_aliases` — canonical TCO records and every known alias/spelling
 - `actor_events` — actor ↔ event with role (perpetrator, target, other)
 - `seizures` — date, node, substance, chemical class, quantity + unit, seizing agency, country, source, confidence
-- `chemical_watchlist` — name, aliases, CAS, HS code, control status, role (precursor / pre-precursor / essential)
+- `watchlist` (was `chemical_watchlist`, migration 0029) — slug, name, aliases, CAS, HS code and whether it names the item, control status, role (precursor / pre-precursor / essential / drone component / mining hardware / firearm / ammunition)
 - `trade_flows` — Comtrade aggregates by reporter, partner, HS code, month
 - `border_metrics` — CBP encounters and seizures by sector/POE, month, snapshot date
 - `designations` — FTO, SDN, indictment actions with dates and linked actors
@@ -145,7 +166,7 @@ PostgreSQL + PostGIS  ◄──►  FastAPI  ◄──►  React + MapLibre/deck
 8. **INTSUM export** — draft summary for a selected window and AOI, every judgment linked to source records
 9. **UxS panel** — map and trend of reported drone, UGV and USV activity by platform, mission and actor; escalation-ladder view; procurement and training reporting
 10. **Electricity-theft panel** — reported cases by method, powered activity and facilitator; map and trend; no suspect-site inference
-11. **Person view** — people as open sources link them to TCO activity, every attribute cited and graded; U.S. persons hidden by default (ADR 0008)
+11. **Person view** — people as open sources link them to TCO activity, every attribute cited and graded; U.S. persons not recorded (ADR 0008; ADR 0013 amendment 3)
 12. **Emerging patterns** — candidate firsts, rising shares and rising phrases for the owner's review; a candidate becomes an indicator only when the owner writes it into framework §4 (IR 7; ADR 0015)
 
 ## 9. Phased roadmap
@@ -181,7 +202,7 @@ PostgreSQL + PostGIS  ◄──►  FastAPI  ◄──►  React + MapLibre/deck
 ### Phase 3 — Unmanned systems, electricity theft and people (~3–4 weeks; ADR 0009)
 - Sources (ADR 0010): Guardia Nacional, Defensa and SSPC listings (done 2026-11-20, with SEMAR and FGR reactivated); outlets added in vetted batches (batch 1 done 2026-11-20: Michoacán, Sinaloa, drone press; batch 2 done 2026-11-20: national security press, Sonora, blogs, energy, defense, U.S. border); PiX event importer (done 2026-11-26, ADR 0010 amendment 4) and organization importer (waits for the owner's export); Marginalia and GDELT taxonomy queries (done 2026-11-28 for IR 9's energy terms, ADR 0010 amendment 5; hits on unregistered sites wait as leads for the owner's review); Telegram once a collection method is approved; outbound allowlist enforced in config (done: `data/reference/outbound.yaml`)
 - Prompts `filter-v3` and `extract-v7` with the tiered priority (`extract-v6` went to the Phase 2 seizure fixes) (done 2026-11-20: migration 0013 adds typed UxS and electricity-theft columns on `events`; the `energy_theft` "event type" is an `energy_theft` detail on an event, so ACLED-style event types stay unchanged); UxS fields (platform, mission, payload, activity) and an `energy_theft` event type (method, powered activity, facilitator, reported scale) from the owner framework
-- Person records under ADR 0008: `persons`, person–organization and person–event links, every attribute cited and graded, `us_person` flag hidden by default, dispute/delete (done 2026-11-20 in `extract-v8` and the `/persons` API; ADR 0013. SDN individuals follow once their citizenship and address country are kept)
+- Person records under ADR 0008: `persons`, person–organization and person–event links, every attribute cited and graded, dispute/delete (done 2026-11-20 in `extract-v8` and the `/persons` API; ADR 0013. SDN individuals follow once their citizenship and address country are kept). Since 2026-12-10 U.S. persons are not recorded and duplicates merge automatically at moderate or high confidence (ADR 0013 amendment 3)
 - Person safeguards enforced at storage and reviewed, reversible merges of duplicate identities (2026-11-22; ADR 0013 amendment 1: `/persons/review`, migration 0016)
 - Views: UxS and electricity-theft panels (map, trend, escalation ladder), person view, labeling fields for the new categories and the person safeguards (done 2026-11-20: `/priority` page and API, People list and detail with dispute/delete, `uxs`/`energy_theft` event label fields, per-document person labels with safeguard flags, Phase 3 section in `make eval`; ladder rungs 6–8 captured from reported capabilities on 2026-11-25 in `extract-v13` and `uxs-v5`, ADR 0009 amendment 2; electricity panel split into ADR 0014's reported and indicator tabs on 2026-11-28, with municipal assessments (layer 3) still to build)
 - Re-extraction through the Batch API
@@ -219,19 +240,32 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 **Exit (2026-12-07, owner decision 22): met.** PIRs 3–5: carrier tags and claim records are built; PIRs 3 and 5 still have no records, documented in `docs/collection-gaps-ir8.md` (procurement waits on Phase 4's Comtrade and ANAM work). News precision 57/57. The CSV export is on the Unmanned systems page.
 
 ### Phase 4 — Precursors and routes (~3 weeks)
-- `chemical_watchlist.yaml` with HS-code mapping (DEA SSL, INCB, InSight Crime)
-- Comtrade ingester; seizure extraction from SEMAR/FGR/ANAM/Guardia Nacional reporting
-- Strategic-competition context layer: ports, logistics and drone-supply sites joined to route and UxS views (ADR 0011)
-- Corridor graph (`nodes`/`edges`); route-shift detection on share-of-flow with change-point methods
+- `watchlist.yaml` with HS-code mapping — **done 2026-12-07:** 76 cited entries (64 chemicals from EU Annex I and U.S. Lists I and II; 12 goods), 40 with an HS code that names the item. Grouping by drug waits for a citable source (INCB Red List, DEA threat assessment)
+- **Goods TCOs procure (decision 23)**, in the same watchlist and trade pull, each tied to an existing IR rather than to export-control status:
+  - **Drone components (IR 8 PIR 3):** unmanned aircraft, lithium batteries, brushless motors, optical fibre and fibre cable, thermal and night-vision cameras.
+  - **Crypto-mining hardware (IR 9):** mining machines, linked to seized mining equipment and the "power crypto mining" indicator.
+  - **Southbound firearms and ammunition (IR 5):** U.S.-origin weapons flow, from ATF's published Mexico trace figures, U.S. prosecutions (IR 6) and seized firearms counted once (ADR 0017). Shown as a southbound series beside the drug routes, never as U.S. enforcement activity (hard rule 4).
+  - **Caveat shown in the UI:** most of these goods are ordinary commercial imports, so country-level trade data shows market size, not diversion. Seizures, customs bulletins and prosecutions carry the signal.
+  - **Not included:** TCO cyber activity has no IR and a thin open-source record; cases such as surveillance of officials are recorded as TCO action against security forces. A cyber IR would need its own ADR.
+- Comtrade ingester; seizure extraction from SEMAR/FGR/ANAM/Guardia Nacional reporting. **Comtrade built 2026-12-07** (ADR 0019 part 2): 26,561 monthly rows, 2018 to August 2026 (China to December 2024). Mexico reports only 34 of the 54 watchlist codes; for 20 codes, including NPP, ANPP, P2P, phenylacetic acid, benzaldehyde, pistols and rifles, only the mirror (U.S., Indian or Chinese exports to Mexico) shows trade. A mirror gap is a cue to examine, not evidence of diversion: Mexico may report those goods under other codes or withhold them as confidential
+- Strategic-competition context layer: ports, logistics and drone-supply sites joined to route and UxS views (ADR 0011). **Built 2026-12-11** (ADR 0011 amendment 2): 576 cited sites from the owner's PiX export (3 dropped under rule 4); an optional map layer; state-linked terminal operators at corridor ports, airports and crossings on the route view; commercial drone supply by state on the unmanned-systems view. Mexico only until Phase 5; context, not TCO activity
+- Corridor graph (`nodes`/`edges`); route-shift detection on share-of-flow with change-point methods. **Graph started 2026-12-07:** 20 Mexican nodes (9 seaports and 6 airports from the UVA NSDPI port-of-unlading table, located from OpenStreetMap and NGA GeoNames; 3 production regions; 2 transit states) and 8 cited edges in `data/reference/edges.yaml`, served at `GET /reference/corridors`. An edge records that a source reports the link, never a volume; the UVA road routes are modelled, not verified. Still to add: cocaine and maritime routes from South America (Phase 5 AOI), Gulf and Texas corridors, southbound firearms (ATF, ADR 0019)
 - **TCO-side route indicators (decision 21).** Route shifts are measured only from what TCOs do, never from where security forces are. Each indicator is a series per corridor node or port, for the change-point detection above:
   - **Share of flow:** each crossing's, port's and corridor node's share of CBP encounters and seizures by drug (the fentanyl shift toward San Diego is one), and of news-reported seizures. Seizures are counted once each (ADR 0017), located at the source's precision.
   - **Methods:** reported smuggling methods by corridor over time, such as tunnels, maritime and semi-submersible routes, drone deliveries and cargo concealment (produce, buses, tractor-trailers).
   - **TCO action against security forces,** as threat activity: attacks, blockades and drone strikes by target category and location at the source's precision. Never the units, positions or response (hard rule 4).
   - **Displacement pairs:** when one node's share falls, which neighbors' shares rise in the same window, so a decline is read as possible displacement rather than success (CLAUDE.md analytic standards).
+  - **Built 2026-12-07** (`app.analytics.routes`, `GET /routes/indicators`):
+    - **Families:** share of flow per node for CBP seizure events by drug (ports by field office; between ports by sector, with weight shares alongside), CBP encounters, ACLED armed-group attacks on state forces by Mexican state, and news seizures counted once (too short for change points until it has a year).
+    - **Method:** penalized mean-shift change points (segments of 6 or more months, shifts of 5 or more points of share) and displacement pairs.
+    - **On 2019–2026 data:** event shares moved about half as often as weight shares; the attack series places a Sinaloa rise in August 2024, about when the Sinaloa Cartel's internal war began.
+    - **Smuggling methods (owner asked 2026-12-07):** `extract-v16` adds each seizure's conveyance (tunnel, semi-submersible, cargo truck, passenger vehicle, drone, parcel and others) and concealment, as the source reports them and never how authorities found the item (rule S7, hard rule 4); migration 0030. Three-run comparison with v15 passed 2026-12-08 (`docs/evaluations/2026-12-08-prompt-compare-extract-v16.md`: relevance unchanged within noise; stated conveyance the same in all runs on 53 of 60 method documents). Seizure re-extraction done 2026-12-08 (813 documents by Batch API). **Methods by corridor built 2026-12-08:** route families `news-seizure-methods` and `news-seizure-concealment` give each stated method's share of news-reported drug and precursor seizures (firearms, ammunition and cash left out: mostly found on people at arrests), for all of Mexico or one state of the cited corridor graph, with a coverage notice (16% of loads since 2026-11-01 state a conveyance). Too short for change points until history builds.
   - **Out of scope (hard rule 4):** checkpoints, bases, patrols and deployments of U.S. or partner forces, and any series that infers them. The dashboard shows that a route shifted and where flow went. Why it shifted, including enforcement, stays the owner's analysis outside the dashboard.
-- Precursor panel and route view, with caveats shown in the UI
+- Precursor panel and route view, with caveats shown in the UI. **Precursor panel built 2026-12-07** (`/precursors`): watchlist HS codes grouped by role and IR, marked specific or basket and mirror-only; Mexico's imports by origin with partner-reported exports overlaid; a yearly mirror comparison; recent precursor seizures counted once; Comtrade caveats on the page. **Comtrade analytics added 2026-12-08** (owner asked; ADR 0019 amendment 1; `app/analytics/trade.py`): quarterly origin-share change points per code with displacement, a yearly mirror-gap ratio over six mirror partners (Germany, Hong Kong and the Netherlands added), price-per-kg outliers on lots of a tonne or more, imports by origin summed over a role (drone components for IR 8, firearms, mining hardware) with the codes that carry the total, and cited policy events (`data/reference/trade_events.yaml`) marked on the charts. Firearm exports against ATF traces wait for ADR 0019 part 4. **ATF Mexico trace importer built 2026-12-09** (ADR 0019 part 4, amendment 1): `firearm_traces` holds the 2020–2025 edition by source category and firearm type; the route view (`/routes`) shows it as a Southbound firearms (IR 5) panel: source and type shares by year, totals, revisions between editions, and ATF's caveats (`GET /firearms/traces`). **Route view built 2026-12-08** (`/routes`): every route family with its groups; each node's monthly share (stacked; bars when under a year of data), monthly totals, change points marked on the chart and listed with the nodes that rose at the same time, untested nodes, CBP event or weight shares, the methods coverage line, and each family's caveats
 
 **Exit criteria:** IR 4 and IR 5 answerable from the dashboard with documented confidence and caveats; route shifts shown from TCO-side indicators only.
+
+**Exit (2026-12-11, owner decision 26): passed with caveats.** Both IRs are answerable. The one gap the review found, Mexican port seizures missing from the corridor graph, was fixed the same day. The five caveats carried forward are in the status section; the evidence is in `docs/evaluations/2026-12-11-phase4-exit-review.md`.
 
 ### Phase 5 — Central America + analysis and alerts (2–3 weeks)
 - AOI expands to Central America and maritime approaches; USCG/JIATF-South interdictions
@@ -255,7 +289,7 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 | Mexican government data opacity on ports | Combine Comtrade aggregates with seizure reporting; state the gaps explicitly in the UI |
 | Precursor mislabeling and re-routing | Watch essential chemicals as well as controlled precursors; monitor Atlantic ports and transshipment points; display caveats |
 | GDELT noise drives API cost | Local filter first; budget cap; Batch API |
-| Misattribution of named people | Person attributes only as an open source reports them, each cited and Admiralty-graded and shown as "reported"; no contact details; U.S. persons excluded from person views by default; owner can dispute or delete (ADR 0008) |
+| Misattribution of named people | Person attributes only as an open source reports them, each cited and Admiralty-graded and shown as "reported"; no contact details; U.S. persons not recorded; automatic merges only at moderate or high confidence, each recorded and splittable; owner can dispute or delete (ADR 0008; ADR 0013 amendment 3) |
 | Scope creep | Phase gates with exit criteria; ADRs for any expansion |
 
 ## 11. Decisions log
@@ -284,3 +318,7 @@ IR 8 is the top priority (ADR 0009), and its weakest part is how capability spre
 | 20 | Phase 3b slimmed to what the dashboard needs: carrier tags, claim records, a news precision check, a collection-gap table and a CSV export, closing about 2026-12-18; Phase 4 follows. The capstone's paper-grade method (ADR 0016's full scheme, blind validation, agreement statistics, data freeze) leaves the roadmap. Supersedes decision 18's schedule and the blind-validation part of decision 19 | 2026-11-29 |
 | 21 | Phase 4 route-shift work uses TCO-side indicators only: share of flow per corridor node and port (CBP, deduplicated seizures), reported smuggling methods, TCO action against security forces as threat activity, and displacement pairs. Checkpoints and other law-enforcement or military infrastructure, and their changes, are not tracked (hard rule 4); the reasons for a shift stay the owner's analysis | 2026-12-04 |
 | 22 | Phase 3b closed: news precision check 57/57 news-derived drone records strict-correct (100%, 95% CI 93.7–100%); PIRs 3 and 5 recorded as collection gaps; Phase 4 starts | 2026-12-07 |
+| 23 | Phase 4 watchlist adds goods TCOs procure, tied to existing IRs: drone components (IR 8), crypto-mining hardware (IR 9) and southbound firearms and ammunition (IR 5, with ATF trace figures). Framed by IR, not by U.S. export-control status, since most of these goods ship uncontrolled; trade data shows market size, not diversion. TCO cyber activity is not added (no IR) | 2026-12-07 |
+| 24 | The dashboard's end state is analysis that answers the IRs, with expert-level recommendations (the owner decides). Automated executive-level visuals of that analysis come next. New sources feed the analysis; they do not each need a panel, and views will be consolidated as needed | 2026-12-09 |
+| 25 | No person record for a U.S. person: reported U.S. citizen, resident or U.S.-located, unless only a foreign nationality is reported (EO 12333's presumption kept); derived text describes them by role. Person records that are one person with moderate or high confidence merge automatically, each merge recorded and splittable. Hard rule 3 revised (ADR 0013 amendment 3) | 2026-12-10 |
+| 26 | Phase 4 gate passed with caveats: IR 4 and IR 5 answerable, route shifts from TCO-side indicators only. Carried forward: thin port evidence, an incomplete corridor graph (Gulf, Texas, southbound firearms), about 17% method coverage, the Comtrade mirror lag, and missing designation–actor links | 2026-12-11 |

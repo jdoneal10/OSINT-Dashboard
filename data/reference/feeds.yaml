@@ -172,6 +172,35 @@ feeds:
       - {title: "SSPC prensa", publisher: Gobierno de México — SSPC, url: "https://www.gob.mx/sspc/es/archivo/prensa", accessed: 2026-11-20}
       - {title: "Términos y condiciones de uso", publisher: Gobierno de México, url: "https://www.gob.mx/terminos", accessed: 2026-11-20}
 
+  # ANAM (ADR 0019 part 3): customs seizures at ports, airports and border crossings (IR 4).
+  - slug: anam
+    name: Agencia Nacional de Aduanas de México (ANAM) — comunicados de prensa
+    domain: www.anam.gob.mx
+    country: MEX
+    language: es
+    timezone: America/Mexico_City
+    discovery: listing
+    # The home page links the current year's listing; each year's page links the others.
+    url: https://www.anam.gob.mx/
+    index_pattern: ^/comunicados-(?:de-)?prensa-(\d{4})/?$
+    # Release slugs are inconsistent (comunicado119-2026, comunicado-prensa-conjunto-84-2026,
+    # comunicado_08_2026): anything under /comunicado except the yearly listings.
+    link_pattern: ^/comunicado(?!s)[a-z0-9_-]*/?$
+    text: full
+    reliability: B
+    status: active
+    terms_note: >-
+      ANAM's own site (checked 2026-12-09; gob.mx/anam returns 404). Its footer links the
+      gob.mx terms: personal, non-commercial viewing and downloading; no public display,
+      redistribution or transfer (same handling as the gob.mx feeds, ADR 0010). robots.txt
+      disallows only /wp-admin/. The RSS feed is empty (releases are pages, not posts), so
+      the yearly listings are read. Most releases are joint with SEMAR, GN, SSPC or FGR.
+      Official claims are self-reported; corroborate.
+    sources:
+      - {title: "Comunicados de prensa 2026", publisher: Agencia Nacional de Aduanas de México, url: "https://www.anam.gob.mx/comunicados-de-prensa-2026/", accessed: 2026-12-09}
+      - {title: "robots.txt", publisher: Agencia Nacional de Aduanas de México, url: "https://www.anam.gob.mx/robots.txt", accessed: 2026-12-09}
+      - {title: "Términos y condiciones de uso", publisher: Gobierno de México, url: "https://www.gob.mx/terminos", accessed: 2026-12-09}
+
   # ------------------------------------------------------------------ research / media
   - slug: insightcrime
     name: InSight Crime
@@ -326,15 +355,16 @@ feeds:
     country: MEX
     language: es
     timezone: America/Mazatlan
-    discovery: sitemap  # news sitemap listed in robots.txt; reactivated 2026-12-04 (GDELT had none of its articles)
-    url: "https://www.noroeste.com.mx/sitemapforgoogle.xml"
+    discovery: listing  # the security section page; the 2026-12 redesign removed the news sitemap
+    url: https://www.noroeste.com.mx/seguridad/
+    link_pattern: ^/seguridad/[a-z0-9-]+-[A-Z]{2}[0-9]{6,}$
     text: full
     reliability: B
-    status: active
+    status: active  # switched to the section listing 2026-12-11 on the owner's OK; it shows the nine newest security stories, so a very busy hour can miss some
     terms_note: >-
-      Sinaloa regional press. robots.txt allows our client and AI agents (rechecked 2026-12-04). Terms: content is for personal, non-commercial use (same handling as Ríodoce). No RSS; the news sitemap in robots.txt is the discovery path (ADR 0010 amendment 8).
+      Sinaloa regional press. robots.txt allows all (rechecked 2026-12-11). Terms (now at /terminos-condiciones, Servicios de Impresiones de Sinaloa): content is for personal, non-commercial use; no reproduction or redistribution without written permission; nothing on automated access (same handling as Ríodoce). No RSS and no sitemap since the 2026-12 redesign; the security section page is the discovery path (ADR 0010 amendment 8, revised 2026-12-11). Old article URLs redirect to the new ones.
     sources:
-      - {title: "Términos", publisher: Editorial Noroeste, url: "https://www.noroeste.com.mx/terminos", accessed: 2026-11-20}
+      - {title: "Términos y condiciones", publisher: Servicios de Impresiones de Sinaloa (Noroeste), url: "https://www.noroeste.com.mx/terminos-condiciones", accessed: 2026-12-11}
 
   - slug: lineadirecta
     name: Línea Directa (Sinaloa)

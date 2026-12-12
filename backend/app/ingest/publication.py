@@ -63,16 +63,22 @@ def describe(doc: Document, slug: str) -> str:
     return head
 
 
-def page_time(page: str, seen: dt.datetime) -> dt.datetime:
-    """The article page's own publication time, else ``seen`` (when GDELT saw the article)."""
+def stated_time(page: str) -> dt.datetime | None:
+    """The publication time the article page states in its metadata, in UTC, if any."""
     if m := next(filter(None, (p.search(page) for p in _PAGE_TIMES)), None):
         try:
             stated = dt.datetime.fromisoformat(m[1].strip())
         except ValueError:
-            return seen
-        if stated.tzinfo and stated <= seen:
+            return None
+        if stated.tzinfo:
             return stated.astimezone(dt.UTC)
-    return seen
+    return None
+
+
+def page_time(page: str, seen: dt.datetime) -> dt.datetime:
+    """The article page's own publication time, else ``seen`` (when GDELT saw the article)."""
+    stated = stated_time(page)
+    return stated if stated is not None and stated <= seen else seen
 
 
 def release_date(page: str) -> dt.datetime | None:

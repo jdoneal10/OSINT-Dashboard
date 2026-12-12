@@ -21,15 +21,19 @@ from app.api import (
     designations,
     documents,
     events,
+    firearms,
     grid_labels,
     health,
     labels,
     llm,
     patterns,
     persons,
+    precursors,
     priority,
     reference,
+    route_indicators,
     snapshots,
+    strategic,
     uxs_labels,
 )
 from app.core.config import get_settings
@@ -85,6 +89,10 @@ def create_app() -> FastAPI:
         patterns,
         claims,
         snapshots,
+        route_indicators,
+        precursors,
+        firearms,
+        strategic,
     ):
         app.include_router(module.router)
     return app

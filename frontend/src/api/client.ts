@@ -22,12 +22,22 @@ import type {
   EventPoints,
   EventTypeCount,
   EventsMeta,
+  FirearmTraces,
+  StrategicCorridorNodes,
+  StrategicDroneSupply,
+  StrategicSiteCollection,
   Health,
   LLMUsage,
   LabelInput,
   LabelQueue,
   LabelRecord,
   MetricSeries,
+  PrecursorAnalysis,
+  PrecursorCode,
+  PrecursorTrade,
+  RoleTotals,
+  RouteFamily,
+  RouteIndicator,
   MonthCount,
   MunicipalityProps,
   NodeProps,
@@ -119,11 +129,33 @@ export const api = {
   deleteClaim: (id: number) => sendJson<undefined>('DELETE', `/claims/${id}`),
   infrastructure: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<InfrastructureCollection>(`/reference/infrastructure${toQuery(params)}`, init),
+  precursorCodes: (init?: RequestInit) => getJson<PrecursorCode[]>('/precursors/codes', init),
+  precursorTrade: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<PrecursorTrade>(`/precursors/trade${toQuery(params)}`, init),
+  precursorAnalysis: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<PrecursorAnalysis>(`/precursors/analysis${toQuery(params)}`, init),
+  roleTotals: (role: string, params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<RoleTotals>(`/precursors/roles/${encodeURIComponent(role)}${toQuery(params)}`, init),
+  routeFamilies: (init?: RequestInit) => getJson<RouteFamily[]>('/routes/families', init),
+  firearmTraces: (init?: RequestInit) => getJson<FirearmTraces>('/firearms/traces', init),
+  strategicSites: (init?: RequestInit) =>
+    getJson<StrategicSiteCollection>('/strategic/sites', init),
+  strategicCorridorNodes: (init?: RequestInit) =>
+    getJson<StrategicCorridorNodes>('/strategic/corridor-nodes', init),
+  strategicDroneSupply: (init?: RequestInit) =>
+    getJson<StrategicDroneSupply>('/strategic/drone-supply', init),
+  routeIndicator: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<RouteIndicator>(`/routes/indicators${toQuery(params)}`, init),
   infrastructureCategories: (init?: RequestInit) =>
     getJson<InfrastructureCategory[]>('/reference/infrastructure/categories', init),
   snapshots: (init?: RequestInit) => getJson<SnapshotSummary[]>('/snapshots', init),
   snapshot: (name: string, init?: RequestInit) =>
     getJson<Snapshot>(`/snapshots/${encodeURIComponent(name)}`, init),
+  /** The saved PNG of a map snapshot or an analysis page (an <img> source). */
+  snapshotPngUrl: (name: string, version?: string | null) =>
+    `${API_BASE}/snapshots/${encodeURIComponent(name)}/png${version ? `?v=${encodeURIComponent(version)}` : ''}`,
+  renderAnalysisPage: (name: string) =>
+    getJson<SavedPng>(`/snapshots/${encodeURIComponent(name)}/render`, { method: 'POST' }),
   saveSnapshotPng: (name: string, png: Blob) =>
     getJson<SavedPng>(`/snapshots/${encodeURIComponent(name)}/png`, {
       method: 'PUT',
@@ -145,6 +177,8 @@ export const api = {
     sendJson<undefined>('POST', '/persons/distinctions', body),
   clearDistinct: (id: number) => sendJson<undefined>('DELETE', `/persons/distinctions/${id}`),
   deletePerson: (id: number) => sendJson<undefined>('DELETE', `/persons/${id}`),
+  dismissNamesake: (id: number) =>
+    sendJson<PersonSummary>('DELETE', `/persons/${id}/namesake-review`),
   eventTimeseries: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<MonthCount[]>(`/events/timeseries${toQuery(params)}`, init),
   acledWeekly: (params: Record<string, unknown>, init?: RequestInit) =>

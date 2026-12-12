@@ -1,13 +1,15 @@
 """Person records (hard rule 3; ADR 0008, ADR 0013).
 
 Every claim comes back with its citation: source, date, Admiralty grade and the document it
-came from, labeled "as reported". U.S. persons are excluded from lists, search and detail
-unless ``include_us_persons`` is set (the owner's EO 12333 boundary). The owner can mark a
-record disputed or delete it; deletion removes all of its claims and links.
+came from, labeled "as reported". U.S. persons are not stored (ADR 0013 amendment 3); a
+record still flagged ``us_person`` is excluded from lists, search and detail unless
+``include_us_persons`` is set, until the pipeline deletes it. The owner can mark a record
+disputed or delete it; deletion removes all of its claims and links.
 
-Records the owner merged read as one identity (ADR 0013 amendment 1): any record id resolves
-to it, it is hidden if any linked record is a U.S. person, every claim says which name that
-source used, and each merge can be undone.
+Merged records read as one identity (ADR 0013 amendments 1 and 3): any record id resolves to
+it, every claim says which name that source used, each link says who made it (the owner, the
+automatic pass with its confidence and criteria, or a relink after re-extraction), and each
+merge can be undone. Undoing an automatic merge also keeps the two records apart.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ from app.db.models import (
     Source,
 )
 from app.db.session import get_session
-from app.enrich import identity
+from app.enrich import identity, us_persons
 from app.enrich.identity import Identities, MergeError
 from app.reference.normalize import normalize_alias
 
@@ -77,6 +79,10 @@ class PersonSummary(BaseModel):
     last_reported_on: dt.date | None
     us_person: bool
     disputed: bool
+    namesake_review: list[int] = Field(
+        default_factory=list,
+        description="documents whose U.S.-person report matches this name only; owner decides",
+    )
 
 
 class PersonPage(BaseModel):
@@ -91,6 +97,10 @@ class Record(BaseModel):
     us_person: bool
     merge_id: int | None = Field(description="undo this to separate the record")
     into_id: int | None
+    merged_by: str | None = Field(default=None, description="owner, auto or relink")
+    confidence: str | None = Field(default=None, description="an automatic merge's confidence")
+    criteria: list[str] = Field(default_factory=list, description="what the records share")
+    matched_with: int | None = Field(default=None, description="the record it was matched to")
 
 
 class Distinction(BaseModel):
@@ -165,6 +175,9 @@ def _summaries(session: Session, ids: Identities, roots: list[int]) -> list[Pers
         docs[root].add((a.document_id, a.designation_id))
         outlets[root].add(a.source_id)
         last[root] = max(last.get(root, a.reported_on), a.reported_on)
+    review: dict[int, list[int]] = defaultdict(list)
+    for pid, flagged_docs in us_persons.namesake_flags(session, records).items():
+        review[root_of[pid]] += [d for d in flagged_docs if d not in review[root_of[pid]]]
     orgs: dict[int, set[str]] = defaultdict(set)
     for pid, name in session.execute(
         select(PersonOrganization.person_id, Actor.canonical_name)
@@ -185,6 +198,7 @@ def _summaries(session: Session, ids: Identities, roots: list[int]) -> list[Pers
             last_reported_on=last.get(r),
             us_person=ids.us_person(r),
             disputed=ids.disputed(r),
+            namesake_review=review[r],
         )
         for r in roots
     ]
@@ -302,6 +316,7 @@ def merge_persons(body: MergeIn, session: DB) -> PersonSummary:
 
 @router.post("/merges/{merge_id}/undo", status_code=204)
 def undo_merge(merge_id: int, session: DB) -> Response:
+    """Owner decision: separate the record. An automatic merge is also kept apart from now on."""
     if identity.undo(session, merge_id) is None:
         raise HTTPException(404, "active merge not found")
     session.commit()
@@ -400,6 +415,7 @@ def get_person(person_id: int, session: DB, include_us_persons: bool = False) ->
             us_person=ids.people[m].us_person,
             merge_id=links[m].id if m in links else None,
             into_id=links[m].into_id if m in links else None,
+            **_basis(links.get(m)),
         )
         for m in sorted(members, key=lambda m: (m != root, m))
     ]
@@ -427,6 +443,18 @@ def get_person(person_id: int, session: DB, include_us_persons: bool = False) ->
     )
 
 
+def _basis(link: PersonMerge | None) -> dict[str, Any]:
+    if link is None:
+        return {}
+    basis = link.criteria or {}
+    return {
+        "merged_by": link.decided_by,
+        "confidence": link.confidence,
+        "criteria": list(basis.get("criteria", [])),
+        "matched_with": basis.get("matched_with"),
+    }
+
+
 @router.put("/{person_id}/dispute", response_model=PersonSummary)
 def set_dispute(person_id: int, body: DisputeIn, session: DB) -> PersonSummary:
     """Owner control: mark a record disputed (or clear it), with an optional note."""
@@ -443,6 +471,18 @@ def set_dispute(person_id: int, body: DisputeIn, session: DB) -> PersonSummary:
 def delete_person(person_id: int, session: DB) -> Response:
     """Owner control: delete an identity: every linked record, claim and link (cascade)."""
     ids, root = _get(session, person_id, include_us_persons=True)
+    us_persons.clear_namesake_flags(session, ids.groups[root])
     session.execute(delete(Person).where(Person.id.in_(ids.groups[root])))
     session.commit()
     return Response(status_code=204)
+
+
+@router.delete("/{person_id}/namesake-review", response_model=PersonSummary)
+def dismiss_namesake_review(person_id: int, session: DB) -> PersonSummary:
+    """Owner decision: the U.S.-person report names someone else, so the flag is removed.
+    (If it is this person, the owner deletes the record instead: U.S. persons are not kept.)"""
+    ids, root = _get(session, person_id, include_us_persons=True)
+    us_persons.clear_namesake_flags(session, ids.groups[root])
+    session.commit()
+    (summary,) = _summaries(session, identity.load(session), [root])
+    return summary

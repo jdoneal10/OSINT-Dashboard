@@ -226,6 +226,17 @@ export function SeizuresTable({
                 <span className="font-medium">{s.substance}</span>
                 {s.low_priority && <LowPriority />}
                 {s.chemical_class && <div className="text-ink-500">{s.chemical_class}</div>}
+                {(s.conveyance || s.concealment) && (
+                  <div
+                    className="text-ink-500"
+                    title="How traffickers moved and hid it, as reported"
+                  >
+                    {[s.conveyance, s.concealment]
+                      .filter(Boolean)
+                      .map((v) => String(v).replaceAll('_', ' '))
+                      .join(' · ')}
+                  </div>
+                )}
                 {(s.reports ?? 1) > 1 && (
                   <div
                     className="text-ink-500"
@@ -235,7 +246,11 @@ export function SeizuresTable({
                   </div>
                 )}
               </td>
-              <td className={`${TD} tabular-nums`}>{quantity(s.quantity, s.unit)}</td>
+              <td className={`${TD} tabular-nums`}>
+                {s.currency
+                  ? `${quantity(s.quantity, null)} ${s.currency}`
+                  : quantity(s.quantity, s.unit)}
+              </td>
               <td className={TD}>{s.seizure_date}</td>
               <td className={TD}>{s.seizing_agency ?? '—'}</td>
               <td className={TD}>

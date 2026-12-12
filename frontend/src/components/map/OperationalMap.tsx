@@ -7,12 +7,14 @@ import type {
   Citation,
   EventPoints,
   InfrastructureCollection,
+  StrategicSiteCollection,
   NodeProps,
   ReferenceCollection,
 } from '../../api/types'
 import { ACLED_STATE_COLORS } from '../../lib/acledWeekly'
 import { CHOROPLETH_COLORS } from '../../lib/choropleth'
 import { INFRA_COLORS, INFRA_OTHER_COLOR, infraLabel } from '../../lib/infrastructure'
+import { NATION_COLORS, NATION_OTHER_COLOR } from '../../lib/strategic'
 import { EVENT_TYPE_COLORS, OTHER_EVENT_COLOR } from './eventColors'
 import { basemapStyle, fallbackStyle } from './basemap'
 
@@ -24,6 +26,8 @@ export interface LayerVisibility {
   acledStates: boolean
   /** Mapped infrastructure (ADR 0018); off unless a page turns it on. */
   infrastructure?: boolean
+  /** State-linked sites (ADR 0011): context, not TCO activity; off unless turned on. */
+  strategic?: boolean
 }
 
 /** The visible map area, reported after every move (for layers loaded by view). */
@@ -55,6 +59,7 @@ interface Props {
   visibility: LayerVisibility
   onEventClick?: (id: number) => void
   infrastructure?: InfrastructureCollection
+  strategic?: StrategicSiteCollection
   onViewChange?: (view: MapView) => void
 }
 
@@ -288,10 +293,65 @@ function addInfrastructureLayers(map: maplibregl.Map) {
   map.on('mouseleave', 'infra-points', () => (map.getCanvas().style.cursor = ''))
 }
 
+const NATION_COLOR: ExpressionSpecification = [
+  'match',
+  ['get', 'actor_nation'],
+  ...Object.entries(NATION_COLORS).flat(),
+  NATION_OTHER_COLOR,
+] as unknown as ExpressionSpecification
+
+function addStrategicLayers(map: maplibregl.Map) {
+  map.addSource('strategic', {
+    type: 'geojson',
+    data: EMPTY,
+    attribution: 'State-linked sites: compiled by PiX; each site cites its sources',
+  })
+  map.addLayer({
+    id: 'strategic-points',
+    type: 'circle',
+    source: 'strategic',
+    layout: { visibility: 'none' },
+    paint: {
+      'circle-color': NATION_COLOR,
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 3, 12, 7],
+      'circle-opacity': 0.9,
+      'circle-stroke-color': '#f8fafc',
+      'circle-stroke-width': 1,
+    },
+  })
+  const popup = new maplibregl.Popup({ closeButton: false, className: 'osint-popup' })
+  map.on('click', 'strategic-points', (e) => {
+    const above = map.queryRenderedFeatures(e.point, { layers: ['events-points', 'poe-hit'] })
+    const f = e.features?.[0]
+    if (!f || above.length) return
+    const p = f.properties as Record<string, unknown>
+    const el = document.createElement('div')
+    el.className = 'text-xs'
+    el.innerHTML =
+      '<strong></strong><div></div><div></div><div class="opacity-70"></div><a target="_blank" rel="noreferrer" class="text-sky-400"></a>'
+    el.children[0].textContent = String(p.name)
+    el.children[1].textContent = `${String(p.actor_name)} (${String(p.actor_nation)})`
+    el.children[2].textContent = [p.category, p.subcategory, p.status]
+      .filter((v) => v !== null && v !== undefined && v !== '')
+      .join(' · ')
+    el.children[3].textContent = `Context, not TCO activity · ${String(p.n_sources)} cited source(s)`
+    const link = el.children[4] as HTMLAnchorElement
+    const url = String(p.source_url ?? '')
+    if (/^https?:\/\//.test(url)) {
+      link.href = url
+      link.textContent = String(p.source_title ?? url).slice(0, 80)
+    }
+    popup.setLngLat(e.lngLat).setDOMContent(el).addTo(map)
+  })
+  map.on('mouseenter', 'strategic-points', () => (map.getCanvas().style.cursor = 'pointer'))
+  map.on('mouseleave', 'strategic-points', () => (map.getCanvas().style.cursor = ''))
+}
+
 function addOverlays(map: maplibregl.Map) {
   addCrimeLayers(map)
   addAcledStateLayers(map)
   addInfrastructureLayers(map)
+  addStrategicLayers(map)
   map.addSource('aoi', { type: 'geojson', data: EMPTY, attribution: 'Boundaries: Natural Earth' })
   map.addSource('poe', { type: 'geojson', data: EMPTY, attribution: 'Ports: BTS / CBP' })
 
@@ -399,6 +459,7 @@ export default function OperationalMap({
   visibility,
   onEventClick,
   infrastructure,
+  strategic,
   onViewChange,
 }: Props) {
   const container = useRef<HTMLDivElement>(null)
@@ -486,7 +547,16 @@ export default function OperationalMap({
     set(['crime-fill', 'crime-line'], visibility.crime)
     set(['acled-states-fill', 'acled-states-line'], visibility.acledStates)
     set(['infra-points'], visibility.infrastructure ?? false)
+    set(['strategic-points'], visibility.strategic ?? false)
   }, [ready, visibility, eventMode])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!ready || !map) return
+    ;(map.getSource('strategic') as GeoJSONSource).setData(
+      (strategic as unknown as GeoJSON.FeatureCollection | undefined) ?? EMPTY,
+    )
+  }, [ready, strategic])
 
   useEffect(() => {
     const map = mapRef.current

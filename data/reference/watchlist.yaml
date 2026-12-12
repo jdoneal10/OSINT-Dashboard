@@ -1,0 +1,623 @@
+# Watchlist: controlled precursor chemicals and goods TCOs procure (Phase 4; PLAN.md
+# decision 23). Loaded by `make seed` into the `watchlist` table; every entry cites its sources
+# (CLAUDE.md hard rule 2).
+#
+# Scope:
+# - Chemicals: every substance in EU Regulation 273/2004 Annex I (categories 1-3) and in the
+#   U.S. List I and List II (21 CFR 1310.02), merged by substance. EU category 1 and U.S.
+#   List I-only substances are `precursor`; EU categories 2-3 and U.S. List II are
+#   `essential`. Grouping by drug (fentanyl, methamphetamine) waits for a citable source:
+#   the DEA National Drug Threat Assessment and INCB's Red List refused automated fetches
+#   on 2026-12-07.
+# - Goods (decision 23): drone components (IR 8), crypto-mining hardware (IR 9), firearms
+#   and ammunition (IR 5). Chosen by IR, not by export-control status.
+#
+# HS codes: `hs` is the six-digit subheading (or four-digit heading) the cited source prints;
+# EU CN codes are eight digits, of which the first six are the HS subheading. `hs_specific`
+# is true only when that subheading names the item itself. A basket code (false) is mostly
+# other goods, so its trade figures say little about the item. Substances with no named
+# subheading in the U.S. tariff search have no `hs` and stay out of trade pulls.
+# Control listings and CAS numbers are as printed in the cited sources.
+
+version: 1
+
+citations:
+  eu: &eu
+    title: "Regulation (EC) No 273/2004 on drug precursors, Annex I (consolidated text 18.09.2026)"
+    publisher: "EUR-Lex, Publications Office of the European Union"
+    url: "https://eur-lex.europa.eu/legal-content/EN/AUTO/?uri=CELEX:02004R0273-20260918"
+    accessed: 2026-12-07
+    note: "Scheduled substance category, CN code and CAS number"
+  uk: &uk
+    title: "Drug precursor chemicals: category and CN codes (updated 17 September 2026)"
+    publisher: "UK Home Office"
+    url: "https://www.gov.uk/government/publications/drug-precursor-chemicals-category-and-cn-codes/drug-precursor-chemicals-category-and-cn-codes"
+    accessed: 2026-12-07
+    note: "Cross-check of category and CN code"
+  dea: &dea
+    title: "21 CFR 1310.02, Substances covered (List I and List II chemicals)"
+    publisher: "Legal Information Institute, Cornell Law School (Code of Federal Regulations)"
+    url: "https://www.law.cornell.edu/cfr/text/21/1310.02"
+    accessed: 2026-12-07
+    note: "Amended through 91 FR 16836 (2026-04-03); DEA chemical codes"
+  hts: &hts
+    title: "Harmonized Tariff Schedule of the United States, search"
+    publisher: "U.S. International Trade Commission"
+    url: "https://hts.usitc.gov/"
+    accessed: 2026-12-07
+    note: "HS heading and subheading text"
+  cbp: &cbp
+    title: "HQ H309938: classification of the Bitmain Antminer S9 Bitcoin miner (2020-04-30)"
+    publisher: "U.S. Customs and Border Protection, Customs Rulings Online Search System"
+    url: "https://rulings.cbp.gov/ruling/H309938"
+    accessed: 2026-12-07
+    note: "Holds subheading 8543.70.99 (2016 HTSUS): a mining machine is not an ADP machine of heading 8471"
+
+items:
+  # ------------------------------------------------------------------ piperidine chemicals
+  - slug: npp
+    name: "N-phenethyl-4-piperidone (NPP)"
+    aliases: ["1-(2-phenylethyl)piperidin-4-one"]
+    role: precursor
+    cas: "39742-60-4"
+    hs: "2933.37"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8332)"
+    sources: [*eu, *uk, *dea]
+  - slug: anpp
+    name: "4-anilino-N-phenethylpiperidine (ANPP)"
+    aliases: ["N-phenyl-1-(2-phenylethyl)piperidin-4-amine"]
+    role: precursor
+    cas: "21409-26-7"
+    hs: "2933.36"
+    hs_specific: true
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: 4-ap
+    name: "N-phenylpiperidin-4-amine (4-AP)"
+    aliases: ["4-anilinopiperidine", "N-phenyl-4-piperidinamine"]
+    role: precursor
+    cas: "23056-29-3"
+    hs: "2933.39"
+    control: "EU category 1; U.S. List I (8335)"
+    sources: [*eu, *uk, *dea]
+  - slug: 1-boc-4-ap
+    name: "tert-butyl 4-anilinopiperidine-1-carboxylate (1-boc-4-AP)"
+    role: precursor
+    cas: "125541-22-2"
+    hs: "2933.39"
+    control: "EU category 1; U.S. List I (8336)"
+    sources: [*eu, *uk, *dea]
+  - slug: norfentanyl
+    name: "N-phenyl-N-(piperidin-4-yl)propanamide (norfentanyl)"
+    role: precursor
+    cas: "1609-66-1"
+    hs: "2933.39"
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: 4-piperidone
+    name: "4-piperidone"
+    aliases: ["piperidin-4-one"]
+    role: precursor
+    cas: "41661-47-6"
+    hs: "2933.39"
+    control: "EU category 1; U.S. List I (8330)"
+    sources: [*eu, *uk, *dea]
+  - slug: 1-boc-4-piperidone
+    name: "1-boc-4-piperidone"
+    aliases: ["tert-butyl 4-oxopiperidine-1-carboxylate"]
+    role: precursor
+    cas: "79099-07-3"
+    hs: "2933.39"
+    control: "EU category 1; U.S. List I (8331)"
+    sources: [*eu, *uk, *dea]
+  - slug: benzylfentanyl
+    name: "N-(1-benzylpiperidin-4-yl)-N-phenylpropionamide (benzylfentanyl)"
+    role: precursor
+    control: "U.S. List I (8334)"
+    sources: [*dea]
+  - slug: piperidine
+    name: "Piperidine"
+    role: essential
+    cas: "110-89-4"
+    hs: "2933.32"
+    hs_specific: true
+    control: "EU category 2B; U.S. List I (2704)"
+    sources: [*eu, *uk, *dea]
+  - slug: propionyl-chloride
+    name: "Propionyl chloride"
+    role: precursor
+    control: "U.S. List I (8337)"
+    notes: "No HS subheading names it in the U.S. tariff search."
+    sources: [*dea]
+  - slug: propionic-anhydride
+    name: "Propionic anhydride"
+    role: precursor
+    control: "U.S. List I (8328)"
+    notes: "No HS subheading names it in the U.S. tariff search."
+    sources: [*dea]
+
+  # ------------------------------------------------------------------ phenylacetone (P2P) chemicals
+  - slug: p2p
+    name: "1-phenyl-2-propanone (P2P)"
+    aliases: ["BMK", "phenylacetone"]
+    role: precursor
+    cas: "103-79-7"
+    hs: "2914.31"
+    hs_specific: true
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: phenylacetic-acid
+    name: "Phenylacetic acid"
+    role: essential
+    cas: "103-82-2"
+    hs: "2916.34"
+    hs_specific: true
+    control: "EU category 2B; U.S. List I (8791)"
+    sources: [*eu, *uk, *dea]
+  - slug: apaan
+    name: "Alpha-phenylacetoacetonitrile (APAAN)"
+    role: precursor
+    cas: "4468-48-8"
+    hs: "2926.40"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8512)"
+    sources: [*eu, *uk, *dea]
+  - slug: apaa
+    name: "Alpha-phenylacetoacetamide (APAA)"
+    role: precursor
+    cas: "4433-77-6"
+    hs: "2924.29"
+    control: "EU category 1; U.S. List I (8515)"
+    sources: [*eu, *uk, *dea]
+  - slug: mapa
+    name: "Methyl alpha-phenylacetoacetate (MAPA)"
+    aliases: ["methyl 3-oxo-2-phenylbutanoate"]
+    role: precursor
+    cas: "16648-44-5"
+    hs: "2918.30"
+    control: "EU category 1; U.S. List I (8795)"
+    sources: [*eu, *uk, *dea]
+  - slug: eapa
+    name: "Ethyl alpha-phenylacetoacetate (EAPA)"
+    role: precursor
+    cas: "5413-05-8"
+    hs: "2918.30"
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: depapd
+    name: "Diethyl (phenylacetyl) propanedioate (DEPAPD)"
+    role: precursor
+    cas: "20320-59-6"
+    hs: "2918.30"
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: bmk-glycidic-acid
+    name: "BMK glycidic acid and its esters"
+    aliases: ["2-methyl-3-phenyloxirane-2-carboxylic acid", "P2P methyl glycidic acid",
+              "BMK methyl glycidate"]
+    role: precursor
+    cas: "25547-51-7"
+    hs: "2918.99"
+    control: "EU category 1; U.S. List I (8526)"
+    notes: "CAS number is for the acid; the esters are listed with it."
+    sources: [*eu, *uk, *dea]
+  - slug: phenyl-2-nitropropene
+    name: "Phenyl-2-nitropropene"
+    role: precursor
+    cas: "705-60-2"
+    hs: "2904.20"
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: benzaldehyde
+    name: "Benzaldehyde"
+    role: precursor
+    hs: "2912.21"
+    hs_specific: true
+    control: "U.S. List I (8256)"
+    sources: [*dea, *hts]
+  - slug: nitroethane
+    name: "Nitroethane"
+    role: precursor
+    control: "U.S. List I (6724)"
+    notes: "No HS subheading names it in the U.S. tariff search."
+    sources: [*dea]
+  - slug: methylamine
+    name: "Methylamine"
+    role: precursor
+    hs: "2921.11"
+    control: "U.S. List I (8520)"
+    notes: "The subheading also covers di- and trimethylamine and their salts."
+    sources: [*dea, *hts]
+  - slug: ethylamine
+    name: "Ethylamine"
+    role: precursor
+    control: "U.S. List I (8678)"
+    notes: "No HS subheading names it in the U.S. tariff search."
+    sources: [*dea]
+  - slug: benzyl-cyanide
+    name: "Benzyl cyanide"
+    aliases: ["phenylacetonitrile"]
+    role: precursor
+    control: "U.S. List I (8735)"
+    notes: "No HS subheading names it in the U.S. tariff search."
+    sources: [*dea]
+
+  # ------------------------------------------------------------------ ephedrines and reagents
+  - slug: ephedrine
+    name: "Ephedrine"
+    role: precursor
+    cas: "299-42-3"
+    hs: "2939.41"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8113)"
+    sources: [*eu, *uk, *dea]
+  - slug: pseudoephedrine
+    name: "Pseudoephedrine"
+    role: precursor
+    cas: "90-82-4"
+    hs: "2939.42"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8112)"
+    sources: [*eu, *uk, *dea]
+  - slug: norephedrine
+    name: "Norephedrine"
+    aliases: ["phenylpropanolamine"]
+    role: precursor
+    cas: "14838-15-4"
+    hs: "2939.44"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (1225, phenylpropanolamine)"
+    sources: [*eu, *uk, *dea]
+  - slug: chloroephedrines
+    name: "Chloroephedrine and chloropseudoephedrine (four stereoisomers)"
+    role: precursor
+    hs: "2939.79"
+    control: "EU category 1"
+    notes: "CAS numbers per EU Annex I: 110925-64-9, 1384199-95-4, 73393-61-0, 771434-80-1."
+    sources: [*eu, *uk]
+  - slug: n-methylephedrine
+    name: "N-methylephedrine"
+    role: precursor
+    control: "U.S. List I (8115)"
+    sources: [*dea]
+  - slug: n-methylpseudoephedrine
+    name: "N-methylpseudoephedrine"
+    role: precursor
+    control: "U.S. List I (8119)"
+    sources: [*dea]
+  - slug: norpseudoephedrine
+    name: "Norpseudoephedrine"
+    role: precursor
+    control: "U.S. List I (8317)"
+    sources: [*dea]
+  - slug: red-phosphorus
+    name: "Red phosphorus"
+    role: essential
+    cas: "7723-14-0"
+    hs: "2804.70"
+    control: "EU category 2A; U.S. List I (6795)"
+    notes: "The subheading covers all phosphorus; red phosphorus is split out only in national codes."
+    sources: [*eu, *uk, *dea]
+  - slug: white-phosphorus
+    name: "White phosphorus"
+    aliases: ["yellow phosphorus"]
+    role: precursor
+    control: "U.S. List I (6796)"
+    sources: [*dea]
+  - slug: hypophosphorous-acid
+    name: "Hypophosphorous acid and its salts"
+    role: precursor
+    control: "U.S. List I (6797)"
+    sources: [*dea]
+  - slug: iodine
+    name: "Iodine"
+    role: precursor
+    hs: "2801.20"
+    hs_specific: true
+    control: "U.S. List I (6699)"
+    sources: [*dea, *hts]
+  - slug: hydriodic-acid
+    name: "Hydriodic acid"
+    role: precursor
+    control: "U.S. List I (6695)"
+    notes: "No HS subheading names it in the U.S. tariff search."
+    sources: [*dea]
+
+  # ------------------------------------------------------------------ propiophenones (EU category 1)
+  - slug: methylpropiophenones
+    name: "Methylpropiophenones and their 2-bromo derivatives (four substances)"
+    role: precursor
+    hs: "2914.39"
+    control: "EU category 1"
+    notes: "3'- and 4'-methylpropiophenone (2914.39); their 2-bromo derivatives print 2914.79 in the EU annex."
+    sources: [*eu, *uk]
+  - slug: chloropropiophenones
+    name: "Chloropropiophenones and their 2-bromo derivatives (four substances)"
+    role: precursor
+    hs: "2914.79"
+    control: "EU category 1"
+    sources: [*eu, *uk]
+
+  # ------------------------------------------------------------------ safrole chemicals
+  - slug: pmk
+    name: "3,4-methylenedioxyphenylpropan-2-one (PMK)"
+    role: precursor
+    cas: "4676-39-5"
+    hs: "2932.92"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8502)"
+    sources: [*eu, *uk, *dea]
+  - slug: pmk-glycidic-acid
+    name: "PMK glycidic acid and its esters"
+    role: precursor
+    cas: "2167189-50-4"
+    hs: "2932.99"
+    control: "EU category 1; U.S. List I (8525, 8535)"
+    sources: [*eu, *uk, *dea]
+  - slug: mamdpa
+    name: "Methyl 3-oxo-2-(3,4-methylenedioxyphenyl)butanoate (MAMDPA)"
+    role: precursor
+    cas: "1369021-80-6"
+    hs: "2932.99"
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: imdpam
+    name: "Isopropylidene (2-(3,4-methylenedioxyphenyl)acetyl)malonate (IMDPAM)"
+    role: precursor
+    hs: "2932.99"
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: isosafrole
+    name: "Isosafrole"
+    role: precursor
+    cas: "120-58-1"
+    hs: "2932.91"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8704)"
+    sources: [*eu, *uk, *dea]
+  - slug: piperonal
+    name: "Piperonal"
+    role: precursor
+    cas: "120-57-0"
+    hs: "2932.93"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8750)"
+    sources: [*eu, *uk, *dea]
+  - slug: safrole
+    name: "Safrole"
+    role: precursor
+    cas: "94-59-7"
+    hs: "2932.94"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8323)"
+    sources: [*eu, *uk, *dea]
+
+  # ------------------------------------------------------------------ other scheduled precursors
+  - slug: ergometrine
+    name: "Ergometrine"
+    aliases: ["ergonovine"]
+    role: precursor
+    cas: "60-79-7"
+    hs: "2939.61"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8675)"
+    sources: [*eu, *uk, *dea]
+  - slug: ergotamine
+    name: "Ergotamine"
+    role: precursor
+    cas: "113-15-5"
+    hs: "2939.62"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8676)"
+    sources: [*eu, *uk, *dea]
+  - slug: lysergic-acid
+    name: "Lysergic acid"
+    role: precursor
+    cas: "82-58-6"
+    hs: "2939.63"
+    hs_specific: true
+    control: "EU category 1"
+    sources: [*eu, *uk]
+  - slug: ergocristine
+    name: "Ergocristine"
+    role: precursor
+    control: "U.S. List I (8612)"
+    sources: [*dea]
+  - slug: n-acetylanthranilic-acid
+    name: "N-acetylanthranilic acid"
+    role: precursor
+    cas: "89-52-1"
+    hs: "2924.23"
+    hs_specific: true
+    control: "EU category 1; U.S. List I (8522)"
+    sources: [*eu, *uk, *dea]
+  - slug: anthranilic-acid
+    name: "Anthranilic acid"
+    role: essential
+    cas: "118-92-3"
+    hs: "2922.43"
+    hs_specific: true
+    control: "EU category 2B; U.S. List I (8530)"
+    sources: [*eu, *uk, *dea]
+  - slug: gbl
+    name: "Gamma-butyrolactone (GBL)"
+    role: precursor
+    control: "U.S. List I (2011)"
+    sources: [*dea]
+
+  # ------------------------------------------------------------------ essential chemicals and solvents
+  - slug: acetic-anhydride
+    name: "Acetic anhydride"
+    role: essential
+    cas: "108-24-7"
+    hs: "2915.24"
+    hs_specific: true
+    control: "EU category 2A; U.S. List II (8519)"
+    sources: [*eu, *uk, *dea]
+  - slug: potassium-permanganate
+    name: "Potassium permanganate"
+    role: essential
+    cas: "7722-64-7"
+    hs: "2841.61"
+    hs_specific: true
+    control: "EU category 2B; U.S. List II (6579)"
+    sources: [*eu, *uk, *dea]
+  - slug: sodium-permanganate
+    name: "Sodium permanganate"
+    role: essential
+    hs: "2841.69"
+    control: "U.S. List II (6588)"
+    sources: [*dea, *hts]
+  - slug: acetone
+    name: "Acetone"
+    role: essential
+    cas: "67-64-1"
+    hs: "2914.11"
+    hs_specific: true
+    control: "EU category 3; U.S. List II (6532)"
+    sources: [*eu, *uk, *dea]
+  - slug: mek
+    name: "Methyl ethyl ketone (MEK)"
+    aliases: ["2-butanone", "butanone"]
+    role: essential
+    cas: "78-93-3"
+    hs: "2914.12"
+    hs_specific: true
+    control: "EU category 3; U.S. List II (6714)"
+    sources: [*eu, *uk, *dea]
+  - slug: mibk
+    name: "Methyl isobutyl ketone (MIBK)"
+    aliases: ["4-methylpentan-2-one"]
+    role: essential
+    hs: "2914.13"
+    hs_specific: true
+    control: "U.S. List II (6715)"
+    sources: [*dea, *hts]
+  - slug: toluene
+    name: "Toluene"
+    role: essential
+    cas: "108-88-3"
+    hs: "2902.30"
+    hs_specific: true
+    control: "EU category 3; U.S. List II (6594)"
+    sources: [*eu, *uk, *dea]
+  - slug: ethyl-ether
+    name: "Ethyl ether"
+    aliases: ["diethyl ether"]
+    role: essential
+    cas: "60-29-7"
+    hs: "2909.11"
+    hs_specific: true
+    control: "EU category 3; U.S. List II (6584)"
+    sources: [*eu, *uk, *dea]
+  - slug: hydrochloric-acid
+    name: "Hydrochloric acid"
+    aliases: ["hydrogen chloride"]
+    role: essential
+    cas: "7647-01-0"
+    hs: "2806.10"
+    hs_specific: true
+    control: "EU category 3; U.S. List II (6545)"
+    sources: [*eu, *uk, *dea]
+  - slug: sulphuric-acid
+    name: "Sulphuric acid"
+    aliases: ["sulfuric acid"]
+    role: essential
+    cas: "7664-93-9"
+    hs: "2807.00"
+    hs_specific: true
+    control: "EU category 3; U.S. List II (6552)"
+    sources: [*eu, *uk, *dea]
+  - slug: benzyl-chloride
+    name: "Benzyl chloride"
+    role: essential
+    hs: "2903.99"
+    control: "U.S. List II (8570)"
+    sources: [*dea, *hts]
+
+  # ------------------------------------------------------------------ drone components (IR 8 PIR 3)
+  - slug: unmanned-aircraft
+    name: "Unmanned aircraft"
+    role: drone_component
+    hs: "8806"
+    hs_specific: true
+    notes: "HS 2022 heading; subheadings split by maximum take-off weight."
+    sources: [*hts]
+  - slug: lithium-ion-batteries
+    name: "Lithium-ion batteries"
+    role: drone_component
+    hs: "8507.60"
+    hs_specific: true
+    notes: "Mostly vehicle, device and storage batteries; drone packs are a small share."
+    sources: [*hts]
+  - slug: dc-motors-750w
+    name: "DC motors of an output not exceeding 750 W"
+    role: drone_component
+    hs: "8501.31"
+    hs_specific: true
+    notes: "Includes the brushless motors drones use, among many other small motors."
+    sources: [*hts]
+  - slug: optical-fibre
+    name: "Optical fibres, optical fibre bundles and cables"
+    role: drone_component
+    hs: "9001.10"
+    hs_specific: true
+    notes: "Fibre-optic FPV drones fly on spools of bare fibre (ADR 0016 F8)."
+    sources: [*hts]
+  - slug: optical-fibre-cable
+    name: "Optical fibre cables"
+    role: drone_component
+    hs: "8544.70"
+    hs_specific: true
+    sources: [*hts]
+  - slug: night-vision-goods
+    name: "Night vision goods (cameras)"
+    role: drone_component
+    hs: "8525.83"
+    hs_specific: true
+    notes: "Thermal cameras have no subheading of their own."
+    sources: [*hts]
+
+  # ------------------------------------------------------------------ crypto-mining hardware (IR 9)
+  - slug: crypto-mining-machines
+    name: "Cryptocurrency mining machines"
+    aliases: ["ASIC miners", "Antminer"]
+    role: mining_hardware
+    hs: "8543.70"
+    notes: "CBP classifies a Bitcoin miner in 8543.70 (other electrical machines), a basket; Mexico's classification is not yet checked."
+    sources: [*cbp, *hts]
+
+  # ------------------------------------------------------------------ firearms and ammunition (IR 5)
+  - slug: military-weapons
+    name: "Military weapons"
+    role: firearm
+    hs: "9301"
+    hs_specific: true
+    notes: "Other than revolvers, pistols and the arms of heading 9307."
+    sources: [*hts]
+  - slug: revolvers-pistols
+    name: "Revolvers and pistols"
+    role: firearm
+    hs: "9302"
+    hs_specific: true
+    sources: [*hts]
+  - slug: other-firearms
+    name: "Other firearms (sporting shotguns and rifles and similar)"
+    role: firearm
+    hs: "9303"
+    hs_specific: true
+    sources: [*hts]
+  - slug: firearm-parts
+    name: "Parts and accessories of firearms and military weapons"
+    role: firearm
+    hs: "9305"
+    hs_specific: true
+    sources: [*hts]
+  - slug: ammunition
+    name: "Cartridges and other ammunition"
+    role: ammunition
+    hs: "9306"
+    hs_specific: true
+    notes: "The heading also covers bombs, grenades, mines and other munitions of war."
+    sources: [*hts]

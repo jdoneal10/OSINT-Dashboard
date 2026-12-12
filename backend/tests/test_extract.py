@@ -13,7 +13,16 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Actor, Document, Event, Seizure, Source, actor_events
+from app.db.models import (
+    SEIZURE_CONCEALMENTS,
+    SEIZURE_CONVEYANCES,
+    Actor,
+    Document,
+    Event,
+    Seizure,
+    Source,
+    actor_events,
+)
 from app.enrich import extract
 from app.enrich.llm.client import Gateway
 from app.enrich.llm.schema import strict_schema
@@ -199,6 +208,18 @@ def test_reextraction_replaces_records(seeded: Session, doc_id: int) -> None:
     _run(_resp(GOOD))
     assert seeded.scalar(select(func.count()).select_from(Event)) == 1
     assert seeded.scalar(select(func.count()).select_from(Seizure)) == 1
+
+
+def test_unlocated_seizures_queue_under_the_current_prompt(seeded: Session, doc_id: int) -> None:
+    _run(_resp(GOOD))  # current prompt: --reextract alone leaves it
+    assert extract.mark_for_reextraction() == 0
+    assert extract.mark_for_reextraction(unlocated_seizures=True) == 0  # location is stored
+    with seeded.begin():
+        sz = seeded.scalars(select(Seizure)).one()
+        sz.location, sz.geom = None, None  # extracted before Seizure.location existed
+    assert extract.mark_for_reextraction(unlocated_seizures=True) == 1
+    seeded.expire_all()
+    assert seeded.get_one(Document, doc_id).pipeline_status == "relevant"
 
 
 def test_system_block_is_deterministic_and_cacheable(seeded: Session) -> None:
@@ -506,6 +527,7 @@ def test_prompt_states_seizure_rules() -> None:
         "S4. Precursor vs product",
         "S5. quantity and unit",
         "S6. seizure_date",
+        "S7. conveyance and concealment",
     ):
         assert rule in rules
     assert "unidentified drug" in rules
@@ -576,6 +598,57 @@ def test_reprioritize_backfills_stored_seizures(seeded: Session, doc_id: int) ->
     assert extract.reprioritize() == 0  # idempotent
 
 
+def test_seizure_methods_are_stored_and_not_stated_is_null(seeded: Session, doc_id: int) -> None:
+    payload = json.loads(json.dumps(GOOD))
+    hidden = _seizure("methamphetamine", 40, "kg") | {
+        "conveyance": "cargo_truck", "concealment": "among_legitimate_cargo"}  # fmt: skip
+    payload["seizures"] = [hidden, _seizure("cocaine", 8, "kg")]  # second omits both fields
+    _run(_resp(payload))
+    rows = seeded.execute(
+        select(Seizure.conveyance, Seizure.concealment).order_by(Seizure.source_key)
+    ).all()
+    assert [tuple(r) for r in rows] == [("cargo_truck", "among_legitimate_cargo"), (None, None)]
+
+
+def test_air_conveyances_and_cash_currency_are_stored(seeded: Session, doc_id: int) -> None:
+    """extract-v17: commercial air conveyances; a currency code on cash only."""
+    payload = json.loads(json.dumps(GOOD))
+    payload["seizures"] = [
+        _seizure("cash", 750000, "units") | {"currency": "usd", "conveyance": "air_passenger"},
+        _seizure("cash", 5900, "units") | {"currency": "pesos mexicanos"},
+        _seizure("precursor chemicals", 12, "kg") | {"currency": "USD", "conveyance": "air_cargo"},
+    ]
+    _run(_resp(payload))
+    rows = seeded.execute(
+        select(Seizure.substance, Seizure.currency, Seizure.conveyance).order_by(Seizure.source_key)
+    ).all()
+    assert [tuple(r) for r in rows] == [
+        ("cash", "USD", "air_passenger"),
+        ("cash", None, None),  # not a code: dropped rather than guessed
+        ("precursor chemicals", None, "air_cargo"),  # currency only on cash
+    ]
+    assert "air_cargo (commercial air freight" in extract.RULES
+    assert "apócrifo, pirata" in extract.RULES
+    # The extracted location is kept for `app.enrich.geocode --repair`.
+    stored = seeded.scalars(select(Seizure.location).order_by(Seizure.source_key)).first()
+    assert stored is not None
+    assert set(stored) == {"place", "municipality", "state", "country"}
+
+
+@pytest.mark.parametrize(
+    ("value", "code"), [("USD", "USD"), (" mxn ", "MXN"), ("US dollars", None), (None, None)]
+)
+def test_currency_code(value: str | None, code: str | None) -> None:
+    assert extract.currency_code(value) == code
+
+
+def test_seizure_method_values_match_the_database() -> None:
+    assert set(extract.CONVEYANCES) - {"not_stated"} == set(SEIZURE_CONVEYANCES)
+    assert set(extract.CONCEALMENTS) - {"not_stated"} == set(SEIZURE_CONCEALMENTS)
+    # Rule 4: the rule names detection methods only to exclude them.
+    assert "Never how the authorities found it" in extract.RULES
+
+
 def test_omitted_nullable_and_list_fields_read_as_empty() -> None:
     """With no grammar (tool transport) Haiku sometimes omits null fields such as ``title``."""
     person = {"name": "Persona Sintética", "role": "leader", "us_nexus": False,
@@ -636,3 +709,17 @@ def test_v12_allows_daily_roundups_but_still_caps_lists() -> None:
     schema = json.dumps(strict_schema(extract.Extraction))
     assert "at most items: 50" in schema
     assert "at most items: 30" in schema
+
+
+def test_cheques_and_promissory_notes_are_monetary_instruments_not_cash() -> None:
+    """extract-v18: instruments keep a currency but are never counted as cash."""
+    from app.enrich.extract import MONEY, PROMPT_VERSION, canonical_substance  # noqa: PLC0415
+
+    assert PROMPT_VERSION == "extract-v18"
+    for raw in ("cheques", "Pagarés", "promissory notes", "monetary instruments"):
+        assert canonical_substance(raw) == "monetary instruments"
+    for raw in ("contraband promissory notes", "contraband <cheques>"):
+        assert canonical_substance(raw) == "monetary instruments"
+    assert canonical_substance("cash") == "cash"
+    assert canonical_substance("contraband cigarettes") == "contraband cigarettes"
+    assert {"cash", "monetary instruments"} == MONEY

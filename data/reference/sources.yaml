@@ -47,6 +47,30 @@ sources:
         url: https://www.cbp.gov/newsroom/stats/cbp-public-data-portal/terms-and-conditions
         accessed: 2026-11-11
 
+  - slug: comtrade
+    name: UN Comtrade (United Nations Statistics Division)
+    source_type: api
+    # B: official customs statistics as each country reports them, harmonized by UNSD.
+    # Misdeclaration of chemicals is common and basket HS codes mix in legitimate goods, so
+    # not A; figures are revised as countries resubmit.
+    reliability: B
+    homepage_url: https://comtrade.un.org/
+    terms_url: https://uncomtrade.org/docs/policy-on-comtrade-data-use/
+    redistribution_allowed: false
+    license_notes: >-
+      Internal use, including processing and AI. No redistribution or bulk export; limited
+      figures in charts are allowed with "Source: UN Comtrade". API access only, with the
+      owner's free key (ADR 0019 part 2).
+    sources:
+      - title: Policy on UN Comtrade Data Use
+        publisher: United Nations Statistics Division
+        url: https://uncomtrade.org/docs/policy-on-comtrade-data-use/
+        accessed: 2026-12-07
+      - title: Re-dissemination of UN Comtrade data
+        publisher: United Nations Statistics Division
+        url: https://uncomtrade.org/docs/re-dissemination-of-data/
+        accessed: 2026-12-07
+
   - slug: ofac
     name: U.S. Treasury OFAC — Specially Designated Nationals (SDN) list
     source_type: dataset
@@ -80,6 +104,26 @@ sources:
         publisher: Secretariado Ejecutivo del Sistema Nacional de Seguridad Pública (SESNSP)
         url: https://www.gob.mx/sesnsp/acciones-y-programas/datos-abiertos-de-incidencia-delictiva
         accessed: 2026-11-11
+
+  - slug: atf
+    name: ATF — Firearms Trace Data, Mexico
+    source_type: dataset
+    # B: official published aggregates from the Firearms Tracing System. Traced firearms are
+    # not a random sample of crime guns, counts depend on how many recoveries Mexican
+    # authorities submit, and each edition revises earlier years, so not A.
+    reliability: B
+    homepage_url: https://www.atf.gov/resource-center/data-statistics/firearms-trace-data-reports
+    redistribution_allowed: true
+    license_notes: >-
+      U.S. government work, published for the public. atf.gov refuses automated fetches
+      (HTTP 403), so the owner saves the report page and it is imported locally. Only the
+      source-category and firearm-type tables are stored; the trace-outcome table is not
+      (hard rule 4; ADR 0019 part 4, amendment 1).
+    sources:
+      - title: "Firearms Trace Data: Mexico - 2020-2025"
+        publisher: Bureau of Alcohol, Tobacco, Firearms and Explosives (ATF)
+        url: https://www.atf.gov/firearms/report/firearms-trace-data/firearms-trace-data-mexico-2020-2025
+        accessed: 2026-12-09
 
   - slug: acled-weekly
     name: ACLED weekly aggregates (Latin America and the Caribbean)
@@ -169,6 +213,27 @@ sources:
         url: https://geonames.nga.mil/geonames/
         accessed: 2026-12-04
         note: Public-domain U.S. government place names.
+
+  - slug: pix-strategic
+    name: PiX strategic-competition compilation (Chinese, Russian and Iranian sites; Mexico and Central America)
+    source_type: reference
+    # C: an aggregator's compilation; every row cites its own sources (Reuters, the Federal
+    # Register, ASPI, USCC, company pages and others), which are kept but not verified here.
+    reliability: C
+    homepage_url: https://pixtoday.net
+    redistribution_allowed: false
+    license_notes: >-
+      Exported by the owner while signed in to PiX (StrategicCompetition_20261114.xlsx) and
+      imported locally; the PiX permission (ADR 0010) covers it, including Claude processing.
+      Context layer only (ADR 0011): no alerts, scoring or INTSUM sections about state actors.
+      No control markings in the file. Partner-government security, police and surveillance
+      sites are dropped at import (hard rule 4). Never committed or redistributed.
+    sources:
+      - title: Pixtoday (PiX) strategic-competition data, export of 2026-11-14
+        publisher: Pixtoday
+        url: https://pixtoday.net
+        accessed: 2026-11-14
+        note: Each site row carries its own citations (up to 11) from the compilation.
 
   - slug: natural-earth
     name: Natural Earth

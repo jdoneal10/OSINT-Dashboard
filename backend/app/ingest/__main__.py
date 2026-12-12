@@ -10,6 +10,7 @@ make ingest SOURCE=dataminr                 # First Alert digests in data/raw/da
 make ingest SOURCE=dataminr FILE=...        # one digest .txt from elsewhere (left in place)
 make ingest SOURCE=pixtoday FILE=...        # a PiX events export (owner download; ADR 0010)
 make ingest SOURCE=infrastructure FILE=...  # PiX infrastructure export (owner download; ADR 0018)
+make ingest SOURCE=atf FILE=...            # ATF Mexico trace report page (owner save; ADR 0019)
 make ingest SOURCE=search PROVIDER=gdelt    # topic search (or marginalia; ADR 0010 amdt 5)
 """
 
@@ -26,7 +27,9 @@ from app.core.logging import configure_logging
 from app.ingest import (
     acled,
     acled_weekly,
+    atf,
     cbp,
+    comtrade,
     dataminr,
     designations,
     infrastructure,
@@ -34,6 +37,7 @@ from app.ingest import (
     pixtoday,
     search,
     sesnsp,
+    strategic,
 )
 
 
@@ -52,7 +56,7 @@ def _acled(args: argparse.Namespace) -> int:
 
 
 def _news(args: argparse.Namespace) -> int:
-    return news.run_news(args.feed or None)
+    return news.run_news(args.feed or None, all_years=args.all)
 
 
 def _search(args: argparse.Namespace) -> int:
@@ -87,11 +91,29 @@ def _pixtoday(args: argparse.Namespace) -> int:
     return pixtoday.run_file(Path(args.file))
 
 
+def _atf(args: argparse.Namespace) -> int:
+    if not args.file:
+        print("atf imports the owner's saved report page: pass FILE=... (atf.gov blocks fetching)")
+        return 2
+    return atf.run_file(Path(args.file))
+
+
+def _comtrade(args: argparse.Namespace) -> int:
+    return comtrade.run_comtrade(args.since)
+
+
 def _infrastructure(args: argparse.Namespace) -> int:
     if not args.file:
         print("infrastructure imports an owner export: pass FILE=... (ADR 0018)")
         return 2
     return infrastructure.run_file(Path(args.file))
+
+
+def _strategic(args: argparse.Namespace) -> int:
+    if not args.file:
+        print("strategic imports the owner's PiX export: pass FILE=... (ADR 0011)")
+        return 2
+    return strategic.run_file(Path(args.file))
 
 
 INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
@@ -102,6 +124,9 @@ INGESTERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "news": _news,
     "pixtoday": _pixtoday,
     "infrastructure": _infrastructure,
+    "strategic": _strategic,
+    "comtrade": _comtrade,
+    "atf": _atf,
     "search": _search,
     "designations": lambda _args: designations.run_designations(),
     "sesnsp": _sesnsp,
@@ -115,14 +140,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--file",
         help="import a manually downloaded file (cbp, sesnsp, acled-weekly, dataminr, pixtoday, "
-        "infrastructure)",
+        "infrastructure, strategic)",
     )
     parser.add_argument(
         "--snapshot-date",
         type=dt.date.fromisoformat,
         help="override (cbp, sesnsp, acled-weekly --file)",
     )
-    parser.add_argument("--all", action="store_true", help="every allowed file series (cbp)")
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="every allowed file series (cbp); every yearly listing (news FEED=...)",
+    )
     parser.add_argument("--deleted", action="store_true", help="deleted-events pull (acled)")
     parser.add_argument("--feed", action="append", help="news feed slug (repeatable)")
     parser.add_argument("--provider", choices=["gdelt", "marginalia"], help="search provider")

@@ -4,11 +4,13 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Actor, ActorAlias
+from app.db.models import Actor, ActorAlias, Annotation, Event, actor_events
 from app.enrich.actors import (
     ActorIndex,
     actor_type_for,
     clean_name,
+    loose_key,
+    merge,
     prune_unlinked,
     split_actors,
 )
@@ -159,3 +161,62 @@ def test_prune_unlinked_drops_only_orphaned_acled_actors(seeded: Session) -> Non
     assert seeded.get(Actor, parent) is None
     # Curated actors with no events (e.g. mayiza) are never pruned.
     assert seeded.scalars(select(Actor).where(Actor.slug == "mayiza")).one_or_none() is not None
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [("Cártel Jalisco Nueva Generación", "Cartel de Jalisco Nueva Generacion", True),
+     ("Cártel de Los Caballeros Templarios", "Caballeros Templarios", True),
+     ("Guasave Cartel", "Cártel de Guasave", True),
+     ("El Güero Fresa criminal group", "Güero Fresa", True),
+     ("Los Reyes", "Los Reyes Cartel", False),  # dropping "cartel" would leave one word
+     ("La Nueva Familia Michoacana", "La Familia Michoacana", False)],
+)  # fmt: skip
+def test_loose_key(a: str, b: str, same: bool) -> None:
+    assert (loose_key(a) == loose_key(b)) is same
+
+
+def test_news_spelling_finds_the_curated_actor_by_its_loose_key(seeded: Session) -> None:
+    index = ActorIndex.load(seeded)
+    assert _slug(seeded, index.match("Cártel Jalisco Nueva Generación") or 0) == "cjng"
+    # A loose key that two actors share matches neither.
+    one = index.create("Grupo Ejemplo Norte", "Grupo Ejemplo Norte", "armed_group")
+    two = index.create("Ejemplo Norte Cartel", "Ejemplo Norte Cartel", "armed_group")
+    assert one != two
+    assert index.match("Cártel del Ejemplo Norte") is None
+
+
+def test_merge_moves_every_link_alias_and_citation(seeded: Session) -> None:
+    keep = seeded.scalars(select(Actor.id).where(Actor.slug == "cjng")).one()
+    citation = {"title": "Synthetic report", "publisher": "Example press", "url": "https://x.test"}
+    drop = Actor(slug="dup-cjng", canonical_name="Cártel Duplicado Ejemplo",
+                 actor_type="armed_group", sources=[citation])  # fmt: skip
+    seeded.add(drop)
+    seeded.flush()
+    event = seeded.scalars(select(Event.id).limit(1)).first()
+    if event is not None:
+        seeded.execute(
+            actor_events.insert().values(actor_id=drop.id, event_id=event, role="perpetrator")
+        )
+    child = Actor(slug="dup-child", canonical_name="Célula Ejemplo", actor_type="faction",
+                  parent_id=drop.id, sources=[citation])  # fmt: skip
+    seeded.add(child)
+    seeded.add(Annotation(target_table="actors", target_id=drop.id, body="Owner note on DROP"))
+    seeded.flush()
+    drop_id = drop.id
+    merge(seeded, keep, drop_id, "test")
+    seeded.expire_all()
+    assert seeded.get(Actor, drop_id) is None
+    assert seeded.get_one(Actor, child.id).parent_id == keep
+    assert citation in seeded.get_one(Actor, keep).sources
+    aliases = set(seeded.scalars(select(ActorAlias.alias).where(ActorAlias.actor_id == keep)))
+    assert "Cártel Duplicado Ejemplo" in aliases
+    if event is not None:
+        assert seeded.execute(select(actor_events).where(
+            actor_events.c.actor_id == keep, actor_events.c.event_id == event)).first()  # fmt: skip
+    on_keep = (Annotation.target_table == "actors") & (Annotation.target_id == keep)
+    notes = seeded.scalars(select(Annotation.body).where(on_keep)).all()
+    assert any("Merged actor" in n for n in notes)
+    assert "Owner note on DROP" in notes
+    with pytest.raises(ValueError, match="itself"):
+        merge(seeded, keep, keep, "test")

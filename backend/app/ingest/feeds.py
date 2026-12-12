@@ -37,6 +37,9 @@ class Feed(BaseModel):
     link_pattern: str | None = None
     # Query values that name an article on a listing (FGR's ``suri``); others are dropped.
     link_query: list[str] = []
+    # Yearly listings (ANAM): ``url`` is an index page, and links whose path matches this
+    # pattern (its one group is the year) are the yearly listing pages to read.
+    index_pattern: str | None = None
     text: Literal["full", "summary"]
     reliability: Literal["A", "B", "C", "D", "E", "F"]
     # pending: not yet working; paused: stopped on purpose (the comment says why)
@@ -68,6 +71,11 @@ class Feed(BaseModel):
             raise ValueError(f"{self.slug}: listing discovery needs a link_pattern")
         if self.link_pattern:
             re.compile(self.link_pattern)
+        if self.index_pattern:
+            if self.discovery != "listing":
+                raise ValueError(f"{self.slug}: index_pattern needs listing discovery")
+            if re.compile(self.index_pattern).groups != 1:
+                raise ValueError(f"{self.slug}: index_pattern needs one group (the year)")
         return self
 
 

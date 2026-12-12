@@ -27,7 +27,7 @@ export default function PersonPage() {
   const id = params.id ? Number(params.id) : null
   const includeUs = search.get('us') === '1'
   const { data, isPending, error } = usePerson(id, includeUs)
-  const { dispute, remove, undo, clearDistinct } = usePersonMutations()
+  const { dispute, remove, undo, clearDistinct, dismissNamesake } = usePersonMutations()
   const [note, setNote] = useState('')
   const [confirming, setConfirming] = useState(false)
 
@@ -36,8 +36,8 @@ export default function PersonPage() {
     return (
       <div className="space-y-2 p-6 text-xs">
         <p className="text-ink-300">
-          Person not found. Records reported as U.S. persons are hidden unless included from the
-          People list.
+          Person not found. It may have been deleted, or merged and then deleted. U.S. persons are
+          not stored.
         </p>
         <Link to="/persons" className="text-sky-400 hover:underline">
           ← People
@@ -63,6 +63,7 @@ export default function PersonPage() {
             {data.display_name}
             {data.disputed && <Chip tone="rose">disputed</Chip>}
             {data.us_person && <Chip tone="amber">U.S. person</Chip>}
+            {(data.namesake_review ?? []).length > 0 && <Chip tone="amber">review</Chip>}
           </h1>
           <p className="text-ink-500 text-xs">
             {data.roles.map(roleLabel).join(', ')}
@@ -76,6 +77,31 @@ export default function PersonPage() {
           source&apos;s Admiralty grade. It is not an established fact or a finding about this
           person.
         </p>
+        {(data.namesake_review ?? []).length > 0 && (
+          <div className="rounded border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
+            <p>
+              A later report names a U.S. person with this full name (
+              {(data.namesake_review ?? []).map((d, i) => (
+                <span key={d}>
+                  {i > 0 && ', '}
+                  <Link to={`/news/${d}`} className="text-sky-400 hover:underline">
+                    document {d}
+                  </Link>
+                </span>
+              ))}
+              ). It may be a namesake, so this record was kept. If it is the same person, delete
+              this record (U.S. persons are not recorded); if not, dismiss this notice.
+            </p>
+            <button
+              type="button"
+              onClick={() => dismissNamesake.mutate(data.id)}
+              disabled={dismissNamesake.isPending}
+              className="mt-2 rounded border border-amber-700 px-2 py-0.5 text-amber-100 hover:bg-amber-900/40"
+            >
+              Not the same person: dismiss
+            </button>
+          </div>
+        )}
         {data.disputed && data.dispute_note && (
           <p className="rounded border border-rose-800/60 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">
             Disputed: {data.dispute_note}
@@ -83,7 +109,7 @@ export default function PersonPage() {
         )}
 
         {merged && (
-          <Panel title="Merged records" aside={`${data.records.length} merged by you`}>
+          <Panel title="Merged records" aside={`${data.records.length} records`}>
             <p className="text-ink-500 mb-2 text-xs">
               The heading uses the name published by {data.records[0].sources.join(', ')}. The other
               sources published only the names shown against them.
@@ -95,14 +121,25 @@ export default function PersonPage() {
                   <span className="text-ink-500">
                     #{r.id} · {r.sources.join(', ')}
                   </span>
+                  {r.merged_by === 'auto' && (
+                    <span className="text-ink-400 w-full">
+                      Merged automatically ({r.confidence} confidence
+                      {r.matched_with !== null && `, matched #${r.matched_with}`}):{' '}
+                      {r.criteria.join(', ')}
+                    </span>
+                  )}
                   {r.merge_id !== null && (
                     <button
                       className="ml-auto text-sky-400 hover:underline"
-                      aria-label={`Undo merge of record ${r.id}`}
+                      aria-label={
+                        r.merged_by === 'auto'
+                          ? `Split record ${r.id} and keep it apart`
+                          : `Undo merge of record ${r.id}`
+                      }
                       disabled={undo.isPending}
                       onClick={() => undo.mutate(r.merge_id as number)}
                     >
-                      Undo merge
+                      {r.merged_by === 'auto' ? 'Split' : 'Undo merge'}
                     </button>
                   )}
                 </li>

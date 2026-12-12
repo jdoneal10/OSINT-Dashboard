@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import (
     Document,
+    Event,
     Person,
     PersonAttribute,
     PersonEvent,
@@ -143,9 +144,44 @@ def test_minors_and_contact_names_are_never_stored(seeded: Session, doc: int) ->
     assert not any("@" in v for _, v in _attrs(seeded, person))
 
 
-def test_us_nexus_flags_the_person(seeded: Session, doc: int) -> None:
-    _run(_resp(_payload(_person("Carl Synthetic Doe", us_nexus=True, role="supplier"))))
-    assert seeded.scalars(select(Person.us_person)).one() is True
+def test_us_persons_are_never_stored(seeded: Session, doc: int) -> None:
+    """ADR 0013 amendment 3: no record, no quote naming them; foreign nationals stay."""
+    payload = _payload(
+        _person("Carl Synthetic Doe", us_nexus=True, role="supplier"),
+        _person(
+            "Ramón Sintético Pérez",
+            us_nexus=True,  # reported in U.S. custody, but a Mexican national
+            nationality="Mexican",
+            evidence="Ramón Sintético Pérez le compraba a Carl Synthetic Doe",
+        ),
+        _person("Beto Sintético Gil"),
+    )
+    _run(_resp(payload))
+    people = seeded.scalars(select(Person).order_by(Person.id)).all()
+    assert [(p.display_name, p.us_person) for p in people] == [
+        ("Ramón Sintético Pérez", False),
+        ("Beto Sintético Gil", False),
+    ]
+    quotes = seeded.scalars(
+        select(PersonAttribute.evidence).where(PersonAttribute.person_id == people[0].id)
+    )
+    assert set(quotes) == {None}  # the quote named the U.S. person: withheld whole
+
+
+def test_derived_text_describes_a_us_person_by_role(seeded: Session, doc: int) -> None:
+    payload = _payload(_person("Carl Synthetic Doe", us_nexus=True, role="supplier",
+                               nationality="American"))  # fmt: skip
+    payload["summary_en"] = "Carl Synthetic Doe sold rifles. Doe was arrested in Texas."
+    payload["events"][0]["description"] = "Police arrested Carl Synthetic Doe."
+    payload["events"][0]["evidence"] = "detuvieron a Carl Synthetic Doe"
+    _run(_resp(payload))
+    document = seeded.get_one(Document, doc)
+    assert document.translated_text == (
+        "A U.S. citizen supplier sold rifles. The U.S. citizen supplier was arrested in Texas."
+    )
+    event = seeded.scalars(select(Event)).one()
+    assert event.description == "Police arrested a U.S. citizen supplier."
+    assert event.attributes["evidence"] is None
 
 
 def test_matching_joins_full_names_but_never_placeholders(seeded: Session, doc: int) -> None:
@@ -227,10 +263,15 @@ def people(seeded: Session, doc: int) -> dict[str, int]:
                     organization="Jalisco New Generation Cartel",
                     events=[{"event_index": 0, "role": "directed"}],
                 ),
-                _person("Carl Synthetic Doe", us_nexus=True, role="supplier"),
+                _person("Carl Synthetic Doe", role="supplier"),
             )
         )
     )
+    # A record flagged before amendment 3, which the pipeline has not deleted yet.
+    seeded.scalars(
+        select(Person).where(Person.display_name == "Carl Synthetic Doe")
+    ).one().us_person = True
+    seeded.commit()
     return {p.display_name: p.id for p in seeded.scalars(select(Person))}
 
 

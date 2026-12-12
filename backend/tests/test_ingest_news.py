@@ -47,8 +47,24 @@ class Site:
             ("list.example.org", "/newsroom/all"): (FIX / "listing.html").read_bytes(),
             ("pay.example.org", "/rss.xml"): (FIX / "pay-feed.xml").read_bytes(),
             ("api.gdeltproject.org", "/api/v2/doc/doc"): (FIX / "gdelt.json").read_bytes(),
+            ("yr.example.org", "/"): (FIX / "yearly-index.html").read_bytes(),
+            ("yr.example.org", "/comunicados-de-prensa-2026/"): (
+                FIX / "yearly-2026.html"
+            ).read_bytes(),
+            ("yr.example.org", "/comunicados-prensa-2025/"): (
+                FIX / "yearly-2025.html"
+            ).read_bytes(),
+            ("yr.example.org", "/comunicados-de-prensa-2024/"): (
+                FIX / "yearly-2024.html"
+            ).read_bytes(),
         }
-        if host in ("list.example.org", "www.gd.example.org") and path not in ("/newsroom/all",):
+        if (
+            host in ("list.example.org", "www.gd.example.org") and path not in ("/newsroom/all",)
+        ) or (
+            host == "yr.example.org"
+            and path.startswith("/comunicado")
+            and "comunicados" not in path
+        ):
             return httpx.Response(
                 200,
                 content=(FIX / "article.html").read_bytes(),
@@ -181,6 +197,31 @@ def test_listing_uses_link_pattern(seeded: Session) -> None:
         "https://list.example.org/newsroom/local-media-release/officers-seize-synthetic-fentanyl",
         "https://list.example.org/newsroom/national-media-release/synthetic-national-release",
     ]
+
+
+def test_an_undated_listing_takes_the_pages_stated_time(seeded: Session) -> None:
+    """Noroeste's redesigned pages: the text extractor read 2026-12-01 from a stray date; the
+    page's article:published_time is the publication time."""
+    page = (
+        (FIX / "article.html")
+        .read_bytes()
+        .replace(
+            b'<meta name="date" content="2026-11-09">',
+            b'<meta name="date" content="2026-12-01">'
+            b'<meta property="article:published_time" content="2026-12-11T04:57:45Z">',
+        )
+    )
+
+    class Stated(Site):
+        def handler(self, req: httpx.Request) -> httpx.Response:
+            host, path = req.url.host, req.url.path
+            if host == "list.example.org" and path not in ("/newsroom/all", "/robots.txt"):
+                return httpx.Response(200, content=page, headers={"content-type": "text/html"})
+            return super().handler(req)
+
+    _run(Stated(), "test-listing")
+    stamps = {d.published_at for d in _docs(seeded, "test-listing")}
+    assert stamps == {dt.datetime(2026, 12, 11, 4, 57, 45, tzinfo=dt.UTC)}
 
 
 def test_gdelt_filters_domain_and_tracks_watermark(seeded: Session) -> None:
@@ -336,6 +377,15 @@ def test_listing_reads_links_from_a_javascript_listing() -> None:
     assert entries[0].title == "AGENCIA SINTÉTICA ASEGURA DRON CON EXPLOSIVOS EN MICHOACÁN"
     # 15:46 in Mexico City (UTC-6, no daylight saving) is 21:46 UTC.
     assert entries[0].published == dt.datetime(2026, 11, 20, 21, 46, tzinfo=dt.UTC)
+
+
+def test_listing_skips_read_more_text_for_a_better_candidate() -> None:
+    content = (
+        b'<a href="/comunicado-1/" aria-label="Aduanas asegura cocaina">Seguir leyendo</a>'
+        b'<a href="/comunicado-2/">Leer m&aacute;s &raquo;</a>'
+    )
+    entries = news.parse_listing(content, "https://www.anam.gob.mx/", r"^/comunicado-\d/$")
+    assert [e.title for e in entries] == ["Aduanas asegura cocaina", None]
 
 
 def test_listing_keeps_only_named_query_values_and_reads_card_dates() -> None:
@@ -510,3 +560,54 @@ def test_an_article_redirecting_off_the_allowlist_is_skipped_not_the_feed(
         "https://www.sm.example.org/nacional/aseguran-drones-sinteticos"
     ]
     assert not any("unregistered.dev" in c for c in site.calls)
+
+
+def _yearly_paths(seeded: Session) -> set[str]:
+    return {
+        (d.source_url or "").removeprefix("https://yr.example.org")
+        for d in _docs(seeded, "test-yearly")
+    }
+
+
+def test_yearly_listing_reads_the_newest_two_years(seeded: Session) -> None:
+    """ANAM: the index links the current year; each year's page links the others."""
+    site = Site()
+    _run(site, "test-yearly")
+    assert _yearly_paths(seeded) == {
+        "/comunicado-de-prensa-139-2026/",
+        "/comunicado119-2026/",
+        "/comunicado_08_2025/",
+    }  # the index's own featured link is not read; other hosts and listings are skipped
+    assert not any("/comunicados-de-prensa-2024/" in c for c in site.calls)
+    run = seeded.scalars(
+        select(IngestRun).where(IngestRun.job == "news-test-yearly").order_by(IngestRun.id.desc())
+    ).first()
+    assert run is not None
+    assert set(run.params["listings"]) == {"2026", "2025"}
+    assert sum("/comunicado-de-prensa-139-2026/" in c for c in site.calls) == 1  # listed twice
+
+
+def test_yearly_backfill_reads_every_year(seeded: Session) -> None:
+    site = Site()
+    with site.client() as client:
+        news.run_news(["test-yearly"], client=client, all_years=True)
+    assert "/comunicado-prensa-conjunto-84-2024/" in _yearly_paths(seeded)
+    with pytest.raises(ValueError, match="needs FEED"):
+        news.run_news(None, client=site.client(), all_years=True)
+
+
+def test_index_pattern_needs_a_year_group() -> None:
+    feed = load_feeds(FIX / "feeds.yaml")[0].model_dump()
+    with pytest.raises(ValueError, match="one group"):
+        feed_registry.Feed.model_validate(
+            feed | {"discovery": "listing", "link_pattern": "^/a$", "index_pattern": "^/b/$"}
+        )
+
+
+def test_generic_link_text_is_not_a_title(seeded: Session) -> None:
+    """ANAM's cards link "SEGUIR LEYENDO"; the article page's own title is used instead."""
+    site = Site()
+    _run(site, "test-yearly")
+    titles = {d.title for d in _docs(seeded, "test-yearly")}
+    assert "SEGUIR LEYENDO" not in titles
+    assert None not in titles

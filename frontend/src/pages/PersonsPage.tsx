@@ -11,16 +11,14 @@ const PAGE = 50
 
 /**
  * People an open source links to criminal activity (hard rule 3; ADR 0008, ADR 0013).
- * U.S. persons are hidden by default; every attribute on the detail page is cited.
+ * U.S. persons are not stored (amendment 3); every attribute on the detail page is cited.
  */
 export default function PersonsPage() {
   const [q, setQ] = useState('')
-  const [includeUs, setIncludeUs] = useState(false)
   const [hideDisputed, setHideDisputed] = useState(false)
   const [offset, setOffset] = useState(0)
   const { data, isPending, error } = usePersons({
     q: q.trim() || undefined,
-    include_us_persons: includeUs || undefined,
     include_disputed: hideDisputed ? false : undefined,
     limit: PAGE,
     offset,
@@ -41,7 +39,9 @@ export default function PersonsPage() {
             <p className="text-ink-500 max-w-3xl text-xs">
               Individuals an open source links to criminal activity, as reported. Every attribute
               and link cites its source, date and Admiralty grade. Victims, bystanders, witnesses,
-              journalists and minors are never recorded.
+              journalists, minors and U.S. persons are never recorded. Records that are one person
+              with moderate or high confidence are merged automatically, and each merge can be
+              split.
             </p>
           </div>
           <input
@@ -61,15 +61,6 @@ export default function PersonsPage() {
             />
             Hide disputed
           </label>
-          <label className="text-ink-300 flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              className="accent-amber-500"
-              checked={includeUs}
-              onChange={(e) => reset(setIncludeUs)(e.target.checked)}
-            />
-            Include U.S. persons
-          </label>
           <Link
             to="/persons/review"
             className="border-ink-700 text-ink-100 hover:border-ink-500 rounded border px-2 py-1 text-xs"
@@ -77,13 +68,6 @@ export default function PersonsPage() {
             Review duplicates
           </Link>
         </header>
-        {includeUs && (
-          <p className="rounded border border-amber-700/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
-            Showing records reported as U.S. citizens, residents or U.S.-located. They are hidden by
-            default (the owner&apos;s EO 12333 boundary); the flag is a safeguard, not a
-            determination.
-          </p>
-        )}
 
         <Panel title="Records" aside={data ? `${data.total.toLocaleString()} matching` : undefined}>
           {error && <p className="text-xs text-rose-300">Data unavailable: {error.message}</p>}
@@ -125,6 +109,7 @@ export default function PersonsPage() {
                         <span className="text-ink-500 ml-2">{p.n_records} records merged</span>
                       )}
                       {p.disputed && <Chip tone="rose">disputed</Chip>}
+                      {(p.namesake_review ?? []).length > 0 && <Chip tone="amber">review</Chip>}
                       {p.us_person && <Chip tone="amber">U.S. person</Chip>}
                     </td>
                     <td className="text-ink-300 py-1.5 pr-3">

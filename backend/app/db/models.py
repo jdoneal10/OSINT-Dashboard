@@ -37,7 +37,7 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import (
@@ -506,21 +506,61 @@ class ReferenceArea(TimestampMixin, Base):
 # --------------------------------------------------------------------------- precursors & trade
 
 
-CHEMICAL_ROLES = ("precursor", "pre_precursor", "essential")
+# Chemicals (IR 4) and goods TCOs procure, each tied to an IR (PLAN.md decision 23).
+WATCHLIST_ROLES = (
+    "precursor",
+    "pre_precursor",
+    "essential",
+    "drone_component",
+    "mining_hardware",
+    "firearm",
+    "ammunition",
+)
+WATCHLIST_IR = {
+    "precursor": 4,
+    "pre_precursor": 4,
+    "essential": 4,
+    "drone_component": 8,
+    "mining_hardware": 9,
+    "firearm": 5,
+    "ammunition": 5,
+}
 
 
-class ChemicalWatchlist(TimestampMixin, Base):
-    __tablename__ = "chemical_watchlist"
-    __table_args__ = (_check_in("role", CHEMICAL_ROLES, "role"),)
+class WatchlistItem(TimestampMixin, Base):
+    """A cited watchlist entry: a controlled chemical or a good TCOs procure, with its HS code.
+
+    ``hs_specific`` is true when the HS subheading names the item itself; otherwise the code
+    is a basket heading and trade figures for it are mostly other goods.
+    """
+
+    __tablename__ = "watchlist"
+    __table_args__ = (_check_in("role", WATCHLIST_ROLES, "role"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(256), unique=True)
     aliases: Mapped[list[str]] = mapped_column(default=list)
     cas_number: Mapped[str | None] = mapped_column(String(32))
     hs_code: Mapped[str | None] = mapped_column(String(16), index=True)
+    hs_specific: Mapped[bool] = mapped_column(default=False, server_default=false())
     control_status: Mapped[str | None] = mapped_column(String(128))
     role: Mapped[str] = mapped_column(String(16))
+    notes: Mapped[str | None] = mapped_column(Text)
     sources: Mapped[Citations] = mapped_column(default=list)
+
+
+# Smuggling methods as sources report them (extract-v16 rule S7; PLAN.md decision 21). Never
+# how authorities found an item. NULL means not stated.
+SEIZURE_CONVEYANCES = (
+    "tunnel", "semi_submersible", "go_fast_boat", "other_vessel", "shipping_container",
+    "cargo_truck", "passenger_vehicle", "bus", "rail", "light_aircraft", "air_cargo",
+    "air_passenger", "drone", "parcel_or_courier", "on_foot", "other",
+)  # fmt: skip
+SEIZURE_CONCEALMENTS = (
+    "hidden_compartment", "among_legitimate_cargo", "disguised_as_other_goods", "on_body",
+    "not_hidden",
+)  # fmt: skip
 
 
 class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
@@ -528,6 +568,9 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     __table_args__ = (
         *provenance_table_args("seizures"),
         CheckConstraint("quantity IS NULL OR quantity >= 0", "quantity"),
+        _check_in("conveyance", SEIZURE_CONVEYANCES, "conveyance"),
+        _check_in("concealment", SEIZURE_CONCEALMENTS, "concealment"),
+        CheckConstraint("currency IS NULL OR currency ~ '^[A-Z]{3}$'", "currency"),
         _gist("seizures", "geom"),
     )
 
@@ -536,7 +579,7 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     node_id: Mapped[int | None] = mapped_column(ForeignKey("nodes.id"))
     geom: Mapped[WKBElement | None] = mapped_column(POINT())
     substance: Mapped[str] = mapped_column(String(256))
-    chemical_id: Mapped[int | None] = mapped_column(ForeignKey("chemical_watchlist.id"))
+    chemical_id: Mapped[int | None] = mapped_column(ForeignKey("watchlist.id"))
     chemical_class: Mapped[str | None] = mapped_column(String(64))
     quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
     unit: Mapped[str | None] = mapped_column(String(16))
@@ -547,6 +590,12 @@ class Seizure(ProvenanceMixin, LLMDerivedMixin, TimestampMixin, Base):
     # Owner's priority judgment (docs/framework/seizure-priority.md): small drug amounts and
     # contraband goods. A correct record, hidden from the feed by default like out-of-AOI.
     low_priority: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    conveyance: Mapped[str | None] = mapped_column(String(24))
+    currency: Mapped[str | None] = mapped_column(String(3))  # money only, ISO 4217 (v17, v18)
+    # The location as extracted (place, municipality, state, country), kept so a gazetteer fix
+    # can geocode the seizure again without re-extraction (app.enrich.geocode --repair).
+    location: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    concealment: Mapped[str | None] = mapped_column(String(32))
     # The same seizure reported by another document (app.enrich.seizure_groups; ADR 0017):
     # points at the group's first record. NULL marks the record that stands for the seizure.
     duplicate_of_id: Mapped[int | None] = mapped_column(
@@ -578,6 +627,44 @@ class InfrastructureSite(ProvenanceMixin, TimestampMixin, Base):
     geom: Mapped[WKBElement] = mapped_column(POINT())
     origin: Mapped[str] = mapped_column(String(64))  # "OpenStreetMap" | "NGA GeoNames"
     origin_updated: Mapped[dt.date | None] = mapped_column(Date)
+
+
+class StrategicSite(ProvenanceMixin, TimestampMixin, Base):
+    """A Chinese, Russian or Iranian state-linked site or project in Mexico or Central America
+    (the owner's PiX strategic-competition export; ADR 0011). Context for the TCO views: a port
+    terminal operator or a drone retailer, never a tracked actor and never a finding. Each row
+    keeps every source the compilation cites (hard rule 2). Partner-government security and
+    surveillance sites are dropped at import (hard rule 4)."""
+
+    __tablename__ = "strategic_sites"
+    __table_args__ = (
+        *provenance_table_args("strategic_sites"),
+        _gist("strategic_sites", "geom"),
+        Index("ix_strategic_sites_country_category", "country_iso3", "category"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(512))
+    alt_name: Mapped[str | None] = mapped_column(String(512))
+    actor_name: Mapped[str] = mapped_column(Text)
+    actor_nation: Mapped[str] = mapped_column(String(32))  # China | Russia | Iran
+    actor_type: Mapped[str | None] = mapped_column(String(64))
+    category: Mapped[str] = mapped_column(String(64))
+    subcategory: Mapped[str | None] = mapped_column(String(64))
+    subcategory_2: Mapped[str | None] = mapped_column(String(64))
+    # Commercial drone supply (subcategory UAV/UAS): the ADR 0009 join to drone activity.
+    drone_supply: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    status: Mapped[str | None] = mapped_column(String(32))
+    country_iso3: Mapped[str] = mapped_column(String(3))
+    admin1_code: Mapped[str | None] = mapped_column(String(16))  # Mexico: from the point
+    admin1_name: Mapped[str | None] = mapped_column(String(128))  # as the file gives it
+    city: Mapped[str | None] = mapped_column(String(128))
+    location_precision: Mapped[str | None] = mapped_column(String(32))
+    geom: Mapped[WKBElement | None] = mapped_column(POINT())
+    description: Mapped[str | None] = mapped_column(Text)
+    dates: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)  # as written: "June 2025"
+    last_updated: Mapped[dt.date | None] = mapped_column(Date)
+    sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)  # {title, url}
 
 
 seizure_documents = Table(
@@ -788,11 +875,19 @@ class PersonEvent(PersonCitationMixin, TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(32))
 
 
+MERGE_DECIDERS = ("owner", "auto", "relink")
+MERGE_CONFIDENCES = ("high", "moderate")
+MERGE_UNDOERS = ("owner", "relink")
+
+
 class PersonMerge(TimestampMixin, Base):
-    """The owner's decision that record ``member_id`` is the same person as ``into_id``.
+    """A decision that record ``member_id`` is the same person as ``into_id``.
 
     Nothing moves: each record keeps its name, claims, citations and labels, and views read
     the linked records as one identity. Undoing sets ``undone_at`` (ADR 0013 amendment 1).
+    ``decided_by`` is the owner, the automatic pass (with its ``confidence`` and ``criteria``;
+    amendment 3) or re-extraction relinking an identity; ``undone_by`` tells the owner's undo
+    from a relink's.
     """
 
     __tablename__ = "person_merges"
@@ -802,6 +897,9 @@ class PersonMerge(TimestampMixin, Base):
             "uq_person_merges_active_member", "member_id", unique=True,
             postgresql_where=text("undone_at IS NULL"),
         ),
+        _check_in("decided_by", MERGE_DECIDERS, "decided_by"),
+        _check_in("confidence", MERGE_CONFIDENCES, "confidence"),  # NULL passes a CHECK
+        _check_in("undone_by", MERGE_UNDOERS, "undone_by"),
     )  # fmt: skip
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -809,6 +907,11 @@ class PersonMerge(TimestampMixin, Base):
     into_id: Mapped[int] = mapped_column(ForeignKey("persons.id", ondelete="CASCADE"), index=True)
     note: Mapped[str | None] = mapped_column(Text)
     undone_at: Mapped[dt.datetime | None] = mapped_column()
+    decided_by: Mapped[str] = mapped_column(String(8), default="owner", server_default="owner")
+    confidence: Mapped[str | None] = mapped_column(String(8))
+    # {"rules": version, "matched_with": record id, "criteria": [...]} for an automatic merge.
+    criteria: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    undone_by: Mapped[str | None] = mapped_column(String(8))
 
 
 class PersonDistinction(TimestampMixin, Base):
@@ -1215,6 +1318,43 @@ class CrimeIncidence(TimestampMixin, Base):
     modality: Mapped[str | None] = mapped_column(String(128))
     crime_key: Mapped[str] = mapped_column(String(400))  # canonical type|subtype|modality
     value: Mapped[int] = mapped_column(Integer)
+
+
+FIREARM_TRACE_TABLES = ("source", "type")
+
+
+class FirearmTrace(TimestampMixin, Base):
+    """ATF's published trace counts for firearms recovered in a country, by calendar year of
+    recovery (ADR 0019 part 4). Later editions revise earlier years, so every edition is kept
+    under its ``as_of`` date and never overwritten. Only the source-category and firearm-type
+    tables are stored; the trace-outcome table is not (hard rule 4)."""
+
+    __tablename__ = "firearm_traces"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_id",
+            "recovery_country",
+            "table_name",
+            "category",
+            "year",
+            "as_of",
+            name="uq_firearm_traces_edition",
+        ),
+        CheckConstraint("table_name IN ('source','type')", "table_name"),
+        CheckConstraint("traces >= 0", "traces"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    source_url: Mapped[str | None] = mapped_column(Text)
+    retrieved_at: Mapped[dt.datetime]
+    as_of: Mapped[dt.date] = mapped_column(Date)  # the edition's Firearms Tracing System query
+    report_title: Mapped[str] = mapped_column(String(200))
+    recovery_country: Mapped[str] = mapped_column(String(2))  # ISO 3166-1 alpha-2
+    table_name: Mapped[str] = mapped_column(String(8))
+    category: Mapped[str] = mapped_column(String(32))  # e.g. us_manufactured, rifle, total
+    year: Mapped[int] = mapped_column(Integer)
+    traces: Mapped[int] = mapped_column(Integer)
 
 
 LABEL_VERDICTS = ("correct", "incorrect", "partial")

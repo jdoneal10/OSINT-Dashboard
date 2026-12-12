@@ -126,6 +126,10 @@ const person: PersonDetail = {
       us_person: false,
       merge_id: null,
       into_id: null,
+      merged_by: null,
+      confidence: null,
+      criteria: [],
+      matched_with: null,
     },
   ],
   distinct_from: [],
@@ -246,6 +250,31 @@ function renderAt(path: string, extra: Record<string, unknown> = {}) {
 }
 
 describe('Priority topics', () => {
+  it('shows commercial drone supply by state beside drone events, as context', async () => {
+    const store = {
+      id: 3, name: 'Synthetic Drone Store', actor_name: 'Synthetic Drones', actor_nation: 'China',
+      actor_type: null, category: 'Commerce', subcategory: 'Retail Store', status: 'Completed',
+      city: 'Guadalajara', location_precision: 'Building/Point', source_title: 'Store page',
+      source_url: 'https://example.org/store', n_sources: 2,
+    } // prettier-ignore
+    renderAt('/priority/uxs', {
+      '/strategic/drone-supply': {
+        states: [{ admin1_code: 'MX-JAL', state: 'Jalisco', sites: [store], drone_events: 17 }],
+        unplaced: 1,
+        events_note: 'Retail presence measures the commercial market, not diversion to TCOs.',
+        attribution: 'State-linked sites: Pixtoday (PiX) compilation.',
+        notice: 'Context, not TCO activity.',
+      },
+    }) // prettier-ignore
+    expect(await screen.findByText('Commercial drone supply (context)')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Synthetic Drone Store' })).toHaveAttribute(
+      'href',
+      'https://example.org/store',
+    )
+    expect(screen.getByText('17')).toBeInTheDocument()
+    expect(screen.getByText(/not diversion to TCOs/)).toBeInTheDocument()
+  })
+
   it('shows totals, the escalation ladder with uncaptured rungs, and recent events', async () => {
     const { fetchMock } = renderAt('/priority/uxs')
     expect(await screen.findByRole('heading', { name: 'Unmanned systems' })).toBeInTheDocument()
@@ -341,7 +370,7 @@ describe('Priority topics', () => {
 })
 
 describe('People', () => {
-  it('lists records with U.S. persons hidden unless the owner includes them', async () => {
+  it('lists records and never offers U.S. persons (ADR 0013 amendment 3)', async () => {
     const { fetchMock } = renderAt('/persons')
     expect(await screen.findByRole('link', { name: 'Ramón Sintético Pérez' })).toHaveAttribute(
       'href',
@@ -349,13 +378,8 @@ describe('People', () => {
     )
     const first = fetchMock.mock.calls.map(([u]) => String(u)).find((u) => u.includes('/persons'))
     expect(first).not.toContain('include_us_persons')
-    fireEvent.click(screen.getByLabelText('Include U.S. persons'))
-    expect(await screen.findByText(/hidden by default/)).toBeInTheDocument()
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(([u]) => String(u).includes('include_us_persons=true')),
-      ).toBe(true),
-    )
+    expect(screen.queryByLabelText('Include U.S. persons')).not.toBeInTheDocument()
+    expect(screen.getByText(/minors and U\.S\. persons are never recorded/)).toBeInTheDocument()
   })
 
   it('shows every claim as reported with its source, date and grade', async () => {
@@ -391,6 +415,20 @@ describe('People', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/persons'))
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true)
+  })
+
+  it('flags a possible U.S.-person namesake and lets the owner dismiss it', async () => {
+    const { fetchMock } = renderAt('/persons/5', {
+      '/persons/5': { ...person, namesake_review: [77] },
+      '/persons/5/namesake-review': { ...person, namesake_review: [] },
+    })
+    expect(await screen.findByText(/may be a namesake/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'document 77' })).toHaveAttribute('href', '/news/77')
+    fireEvent.click(screen.getByRole('button', { name: 'Not the same person: dismiss' }))
+    await waitFor(() => {
+      const del = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')
+      expect(del?.[0]).toContain('/persons/5/namesake-review')
+    })
   })
 })
 
@@ -522,6 +560,10 @@ describe('Merge review', () => {
       us_person: false,
       merge_id: 31,
       into_id: 5,
+      merged_by: 'owner',
+      confidence: null,
+      criteria: [],
+      matched_with: null,
     }
     const { fetchMock } = renderAt('/persons/5', {
       '/persons/5': { ...person, n_records: 2, records: [...person.records, member] },
@@ -531,6 +573,31 @@ describe('Merge review', () => {
     expect(screen.getByRole('columnheader', { name: 'Named as' })).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText('Undo merge of record 6'))
     await waitFor(() => expect(posts(fetchMock, '/persons/merges/31/undo')).toHaveLength(1))
+  })
+
+  it('shows why an automatic merge was made and offers to split it', async () => {
+    const member = {
+      id: 6,
+      display_name: 'Ramón "N"',
+      sources: ['Agency B'],
+      us_person: false,
+      merge_id: 32,
+      into_id: 5,
+      merged_by: 'auto',
+      confidence: 'moderate',
+      criteria: ['partial name agrees', 'same alias', 'same organization'],
+      matched_with: 5,
+    }
+    const { fetchMock } = renderAt('/persons/5', {
+      '/persons/5': { ...person, n_records: 2, records: [...person.records, member] },
+      '/persons/merges': {},
+    })
+    expect(
+      await screen.findByText(/Merged automatically \(moderate confidence, matched #5\)/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/same alias, same organization/)).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('Split record 6 and keep it apart'))
+    await waitFor(() => expect(posts(fetchMock, '/persons/merges/32/undo')).toHaveLength(1))
   })
 })
 

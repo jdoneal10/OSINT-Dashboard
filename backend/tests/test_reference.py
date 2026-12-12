@@ -35,6 +35,8 @@ def test_load_is_idempotent(session: Session, ref_fixture_dir: Path) -> None:
         "nodes": 3,
         "actors": 2,
         "actor_aliases": 4,
+        "watchlist": 2,
+        "edges": 0,
     }
 
 
@@ -106,6 +108,8 @@ def test_repository_reference_files_validate() -> None:
     assert skipped == []
     assert parsed.nodes is not None
     assert parsed.actors is not None
+    assert parsed.watchlist is not None
+    assert parsed.edges is not None
 
 
 def test_aoi_and_nodes_endpoints(

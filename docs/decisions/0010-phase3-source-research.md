@@ -189,6 +189,14 @@ The owner asked to bring back Milenio and Noroeste, both paused on 2026-11-24 be
 - **Coverage:** Noroeste adds a second Sinaloa newsroom alongside Línea Directa.
 - **Still paused:** Latinus and Energía Estratégica.
 
+**Revised 2026-12-11 (owner's OK): Noroeste through its security section.** A site redesign removed the news sitemap. It has returned 404 since 2026-12-10 06:05 UTC, and robots.txt lists no sitemap now.
+- **Discovery:** the listing page `https://www.noroeste.com.mx/seguridad/`, with article links matching `^/seguridad/<slug>-<two letters><id>$`. It is rendered on the server and shows the nine newest security stories; it has no pagination, so a very busy hour can miss some. No topic filter is needed, because the section is security only.
+- **Dates:** the listing gives no time. The ingester now takes the article page's `article:published_time` before the text extractor's date, which read the new pages as 2026-12-01. That fix applies to every listing feed whose listing gives no time; the other 1,150 stored listing documents already matched their pages.
+- **Robots:** allows all (rechecked 2026-12-11).
+- **Terms:** now at `/terminos-condiciones` (Servicios de Impresiones de Sinaloa) and unchanged in substance: personal, non-commercial use, no reproduction or redistribution without written permission, and nothing on automated access. Handling is unchanged, the same as Ríodoce.
+- **Old URLs:** article addresses from before the redesign redirect with a 301 to the new ones, keeping the same slug.
+- **First run:** 9 articles stored, publication dates checked against the pages.
+
 ## Amendment 9 (2026-12-04): Latinus back; Energía Estratégica stays paused
 The owner asked to bring back the last two paused GDELT outlets.
 

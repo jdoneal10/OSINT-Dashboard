@@ -333,6 +333,10 @@ export function usePersonMutations() {
       onSuccess: refresh,
     }),
     remove: useMutation({ mutationFn: (id: number) => api.deletePerson(id), onSuccess: refresh }),
+    dismissNamesake: useMutation({
+      mutationFn: (id: number) => api.dismissNamesake(id),
+      onSuccess: refresh,
+    }),
   }
 }
 
@@ -345,6 +349,14 @@ export const useSnapshot = (name: string) =>
     queryFn: ({ signal }) => api.snapshot(name, { signal }),
     retry: false,
   })
+
+export function useRenderAnalysisPage(name: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.renderAnalysisPage(name),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['snapshots'] }),
+  })
+}
 
 export function useSaveSnapshotPng(name: string) {
   const client = useQueryClient()
@@ -369,4 +381,80 @@ export const useInfrastructureCategories = (enabled: boolean) =>
     queryFn: ({ signal }) => api.infrastructureCategories({ signal }),
     enabled,
     staleTime: Infinity,
+  })
+
+export const usePrecursorCodes = () =>
+  useQuery({
+    queryKey: ['precursors', 'codes'],
+    queryFn: ({ signal }) => api.precursorCodes({ signal }),
+    staleTime: 10 * 60 * 1000,
+  })
+
+export const usePrecursorTrade = (params: Record<string, unknown>, enabled: boolean) =>
+  useQuery({
+    queryKey: ['precursors', 'trade', params],
+    queryFn: ({ signal }) => api.precursorTrade(params, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+
+export const usePrecursorAnalysis = (params: Record<string, unknown>, enabled: boolean) =>
+  useQuery({
+    queryKey: ['precursors', 'analysis', params],
+    queryFn: ({ signal }) => api.precursorAnalysis(params, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+
+export const useRoleTotals = (role: string, params: Record<string, unknown>) =>
+  useQuery({
+    queryKey: ['precursors', 'roles', role, params],
+    queryFn: ({ signal }) => api.roleTotals(role, params, { signal }),
+    placeholderData: keepPreviousData,
+  })
+
+export const useRouteFamilies = () =>
+  useQuery({
+    queryKey: ['routes', 'families'],
+    queryFn: ({ signal }) => api.routeFamilies({ signal }),
+    staleTime: 10 * 60 * 1000,
+  })
+
+export const useRouteIndicator = (params: Record<string, unknown>, enabled: boolean) =>
+  useQuery({
+    queryKey: ['routes', 'indicator', params],
+    queryFn: ({ signal }) => api.routeIndicator(params, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+
+/** The state-linked sites map layer (ADR 0011); fetched only when the layer is on. */
+export const useStrategicSites = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['strategic', 'sites'],
+    queryFn: ({ signal }) => api.strategicSites({ signal }),
+    enabled,
+    staleTime: 30 * 60 * 1000,
+  })
+
+export const useStrategicCorridorNodes = () =>
+  useQuery({
+    queryKey: ['strategic', 'corridor-nodes'],
+    queryFn: ({ signal }) => api.strategicCorridorNodes({ signal }),
+    staleTime: 30 * 60 * 1000,
+  })
+
+export const useStrategicDroneSupply = (enabled = true) =>
+  useQuery({
+    queryKey: ['strategic', 'drone-supply'],
+    queryFn: ({ signal }) => api.strategicDroneSupply({ signal }),
+    enabled,
+    staleTime: 30 * 60 * 1000,
+  })
+
+export const useFirearmTraces = () =>
+  useQuery({
+    queryKey: ['firearms', 'traces'],
+    queryFn: ({ signal }) => api.firearmTraces({ signal }),
+    staleTime: 10 * 60 * 1000,
   })
