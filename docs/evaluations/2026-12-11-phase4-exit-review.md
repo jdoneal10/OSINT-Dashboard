@@ -14,7 +14,7 @@ section 4 carry forward.
 | Criterion | State | Evidence |
 |---|---|---|
 | IR 4 answerable (which chemicals, from which origins, how patterns change) | **Met** | `/precursors`: 54 watchlist HS codes (76 cited watchlist entries), 29,690 monthly Comtrade rows 2018-01 to 2026-09, Mexico's imports plus six mirror partners; origin-share change points, mirror gaps, price outliers, cited policy events. The 2026-12-11 briefing (`data/snapshots/phase4-ir-brief-2026-12-11`) states three IR 4 judgments with ICD 203 likelihood and confidence and record IDs |
-| IR 4 "through which ports" | **Met, thin** | Comtrade has no port detail (the page says so). Port evidence comes from seizures: since item A's fix, 27 counted-once seizures sit on five Mexican airport nodes, shown on `/routes` as "Seizures at Mexican seaports and airports, by port". No seaport seizure has been reported since collection began |
+| IR 4 "through which ports" | **Met, thin** | Comtrade has no port detail (the page says so). Port evidence comes from seizures: since item A's fix, 25 counted-once seizures sit on five Mexican airport nodes, shown on `/routes` as "Seizures at Mexican seaports and airports, by port". No seaport seizure has been reported since collection began |
 | IR 5 answerable (how flows move, when they shift) | **Met** | `/routes`: CBP seizures and encounters by field office and sector (85 months), armed-group attacks on state forces by state, news seizures counted once (ADR 0017), stated conveyance and concealment, change points with displacement pairs; southbound firearms from ATF traces (2020–2025). Three IR 5 judgments in the briefing |
 | Confidence and caveats documented | **Met** | Precursor caveats on the page and in the API (misdeclaration, country-level not importers, re-routing as displacement, mirror gaps, basket codes); CBP, ACLED, ATF and method-coverage notices on the route view; ICD 203 likelihood and confidence on every briefing judgment |
 | Route shifts from TCO-side indicators only (decision 21) | **Met** | Audited `app/analytics/routes.py`: the nine families are CBP published seizure and encounter counts, armed-group attacks (threat activity, by state), and news-reported seizures (by state and by Mexican port) and methods. No checkpoint, base, patrol, deployment or counter-UAS series. The route page states it (hard rule 4) |
@@ -43,12 +43,16 @@ a seaport or airport on the graph takes that node: an airport word and the airpo
 name (Mariano Escobedo for Monterrey), or AICM or AIFA; a port facility word and the port's
 name. "Puerto de Mazatlán" alone is not enough, because the press calls port cities "el
 puerto". `geocode --repair --apply` linked 28 stored seizures, and 6 counted-once records took
-the node their duplicates name. Result: 27 counted-once seizures at AICM (10), Toluca (9),
+the node their duplicates name. Result: 25 counted-once seizures at AICM (8), Toluca (9),
 Monterrey (5), AIFA (2) and Querétaro (1), 2022 to 2026, mostly from ANAM releases. A new route
 family shows them by port, split into drugs and precursors or cash and monetary instruments,
 with no change points (too sparse). Every match was checked by hand; none was wrong. Not
 covered: airports and ports missing from the graph (Tijuana, Cancún), and two Toluca customs
 records that name no airport.
+
+*Corrected 2026-12-11:* this review first gave 27 seizures, 10 at AICM. Two of the AICM records
+repeated seizures already counted: one ketamine record under a second spelling, and one of
+cannabis derivatives recorded as an unidentified drug (record 9521, now linked to 9101).
 
 **B. Smuggling method is stated for few seizures.** 433 of 2,583 counted-once seizures since
 2026-11-01 (17%) state a conveyance. Method series are too short for change points until
@@ -63,7 +67,7 @@ no actor links (IR 6). Central America and the maritime approaches wait for the 
 
 ## 4. Caveats carried forward
 
-1. Port evidence is thin: 27 airport seizures, no seaport seizure yet; Tijuana and Cancún
+1. Port evidence is thin: 25 airport seizures, no seaport seizure yet; Tijuana and Cancún
    airports are not on the graph.
 2. Corridor graph incomplete: Gulf and Texas corridors and southbound firearm edges.
 3. Method coverage about 17%; news-seizure and method series too short for change points.

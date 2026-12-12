@@ -25,7 +25,7 @@ Panels serve these goals; they are not goals in themselves. A new source does no
 
 | Phase 4 exit criterion | State |
 |---|---|
-| IR 4 answerable, with confidence and caveats | Met: 54 watchlist HS codes with Comtrade imports and six mirror partners. "Through which ports" is met but thin: 27 counted-once seizures at five Mexican airports |
+| IR 4 answerable, with confidence and caveats | Met: 54 watchlist HS codes with Comtrade imports and six mirror partners. "Through which ports" is met but thin: 25 counted-once seizures at five Mexican airports |
 | IR 5 answerable, with confidence and caveats | Met: CBP flow shares, attacks on state forces, deduplicated news seizures, stated methods, and ATF southbound firearm traces |
 | Route shifts from TCO-side indicators only | Met: all nine route families audited against decision 21 and hard rule 4 |
 
