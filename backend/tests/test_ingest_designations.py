@@ -6,10 +6,10 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Actor, Designation, designation_actors
+from app.db.models import Actor, Designation, Person, designation_actors
 from app.ingest import designations
 from app.ingest.http import PoliteClient
 
@@ -100,7 +100,7 @@ def test_sdn_filtering_and_individual_privacy(seeded: Session) -> None:
     person = sdn["sdn:900002"]
     assert person.listed_parties == [{"name": "SINTETICO, Persona", "type": "individual"}]
     assert person.title == "SDN listing"
-    assert _linked(seeded, person) == set()  # individuals never become/link to actors
+    assert _linked(seeded, person) == set()  # OFAC states no link for this one
     stored = json.dumps([person.listed_parties, person.title, person.program])
     for secret in ("X9999999", "1980", "Culiacan", "Passport"):
         assert secret not in stored
@@ -145,3 +145,153 @@ def test_federal_register_notices_link_actors(seeded: Session) -> None:
     assert (sdgt.designation_type, sdgt.program) == ("sdgt", "EO 13224")
     assert "2099-00003" not in rows  # not a designation notice
     assert "2099-00004" not in rows  # designation outside the AOI (no regional link)
+
+
+# --------------------------------------------------------------------------- OFAC's links
+
+
+def _sdn_entry(
+    uid: int,
+    name: str,
+    *links: str,
+    first: str = "",
+    address: str = "Mexico",
+    nationality: str = "",
+) -> str:
+    remarks = f"<remarks>({'; '.join(f'Linked To: {x}' for x in links)})</remarks>"
+    national = (
+        f"<nationalityList><nationality><uid>1</uid><country>{nationality}</country>"
+        "</nationality></nationalityList>"
+    )
+    return (
+        f"<sdnEntry><uid>{uid}</uid><lastName>{name}</lastName>"
+        + (f"<firstName>{first}</firstName>" if first else "")
+        + f"<sdnType>{'Individual' if first else 'Entity'}</sdnType>"
+        + (remarks if links else "")
+        + "<programList><program>ILLICIT-DRUGS-EO14059</program></programList>"
+        + f"<addressList><address><uid>1</uid><country>{address}</country></address></addressList>"
+        + (national if nationality else "")
+        + "</sdnEntry>"
+    )
+
+
+def _with(*entries: str) -> Gov:
+    gov = Gov()
+    gov.sdn = gov.sdn.replace(b"</sdnList>", "".join(entries).encode() + b"</sdnList>")
+    return gov
+
+
+def _bases(session: Session, designation: Designation) -> dict[str, str]:
+    rows = session.execute(
+        select(Actor.slug, designation_actors.c.basis)
+        .join(designation_actors, designation_actors.c.actor_id == Actor.id)
+        .where(designation_actors.c.designation_id == designation.id)
+    )
+    return {slug: basis for slug, basis in rows}
+
+
+@pytest.mark.parametrize(
+    ("remarks", "names"),
+    [
+        ("(Linked To: SINALOA CARTEL)", ["SINALOA CARTEL"]),
+        ("(Linked To: A, S.A.; Linked To: PEREZ, Ana)", ["A, S.A.", "PEREZ, Ana"]),
+        ("(Linked To: FOO (BAR), S.A.; Linked To: BAZ (QUX))", ["FOO (BAR), S.A.", "BAZ (QUX)"]),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_linked_names(remarks: str | None, names: list[str]) -> None:
+    assert designations.linked_names(remarks) == names
+
+
+def test_company_links_direct_and_through_a_person(seeded: Session) -> None:
+    _run(
+        _with(
+            _sdn_entry(910001, "DIRECTA S.A.", "CARTEL DE JALISCO NUEVA GENERACION"),
+            _sdn_entry(910002, "INDIRECTA S.A.", "EJEMPLO, Persona"),
+            _sdn_entry(910003, "EJEMPLO", "CARTEL DE JALISCO NUEVA GENERACION", first="Persona"),
+        )
+    )
+    rows = _by_key(seeded)
+    direct = rows["sdn:910001"]
+    assert direct.linked_to == [
+        {
+            "name": "CARTEL DE JALISCO NUEVA GENERACION",
+            "type": "group",
+            "source_url": designations.SDN_DETAIL.format(uid=900001),
+        }
+    ]
+    assert _bases(seeded, direct) == {"cjng": "linked"}
+
+    via = rows["sdn:910002"]
+    assert [(p["name"], p["type"]) for p in via.linked_to] == [("EJEMPLO, Persona", "individual")]
+    assert [p["type"] for p in via.linked_to[0]["linked_to"]] == ["group"]
+    assert _bases(seeded, via) == {"cjng": "linked_via"}
+
+    # the person's own listing carries OFAC's link too, and still nothing but a name
+    person = rows["sdn:910003"]
+    assert person.listed_parties == [{"name": "EJEMPLO, Persona", "type": "individual"}]
+    assert [p["type"] for p in person.linked_to] == ["group"]
+    assert _bases(seeded, person) == {"cjng": "linked"}
+    assert seeded.scalar(select(func.count()).select_from(Person)) == 0
+    # and the group's own listing is named, not linked
+    assert _bases(seeded, rows["sdn:900001"]) == {"cjng": "named"}
+
+
+def test_links_stop_at_two_steps(seeded: Session) -> None:
+    _run(
+        _with(
+            _sdn_entry(910001, "UNO S.A.", "DOS S.A."),
+            _sdn_entry(910002, "DOS S.A.", "TRES S.A."),
+            _sdn_entry(910003, "TRES S.A.", "CARTEL DE JALISCO NUEVA GENERACION"),
+        )
+    )
+    uno = _by_key(seeded)["sdn:910001"]
+    assert uno.linked_to[0]["linked_to"][0]["name"] == "TRES S.A."
+    assert "linked_to" not in uno.linked_to[0]["linked_to"][0]
+    assert _bases(seeded, uno) == {}
+
+
+def test_linked_us_person_is_stored_without_a_name(seeded: Session) -> None:
+    cartel = "CARTEL DE JALISCO NUEVA GENERACION"
+    _run(
+        _with(
+            _sdn_entry(910001, "EMPRESA S.A.", "ONE, Pat", "TWO, Pat", "THREE, Pat", "GHOST, Pat"),
+            _sdn_entry(910002, "ONE", cartel, first="Pat", address="United States"),
+            _sdn_entry(910003, "TWO", cartel, first="Pat", nationality="United States"),
+            _sdn_entry(910004, "THREE", first="Pat", address="United States", nationality="Mexico"),
+        )
+    )
+    company = _by_key(seeded)["sdn:910001"]
+    stored = json.dumps(company.linked_to)
+    for name in ("ONE, Pat", "TWO, Pat", "GHOST"):
+        assert name not in stored
+    for uid in ("910002", "910003"):  # the OFAC page would name them
+        assert uid not in stored
+    assert [p.get("us_person", False) for p in company.linked_to] == [True, True, False, False]
+    assert company.linked_to[2]["name"] == "THREE, Pat"  # a foreign national, by nationality
+    assert company.linked_to[3] == {"name": None, "type": "unknown"}
+    assert _bases(seeded, company) == {"cjng": "linked_via"}
+    # the U.S. person's own listing (in scope by its address in Mexico) gets no link or group
+    listing = _by_key(seeded)["sdn:910003"]
+    assert (listing.linked_to, _bases(seeded, listing)) == ([], {})
+
+
+def test_dropped_link_is_removed_and_relink_is_idempotent(
+    seeded: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cartel = "CARTEL DE JALISCO NUEVA GENERACION"
+    _run(_with(_sdn_entry(910001, "EMPRESA S.A.", cartel)))
+    assert _bases(seeded, _by_key(seeded)["sdn:910001"]) == {"cjng": "linked"}
+
+    stored = tmp_path / "SDN.XML"
+    monkeypatch.setattr(designations, "newest_sdn_file", lambda: stored)
+    stored.write_bytes(_with(_sdn_entry(910001, "EMPRESA S.A.", cartel)).sdn)
+    expected = {"with_links": 1, "linked_to_group": 1, "linked_via": 0, "us_persons_skipped": 0}
+    assert designations.relink() == designations.relink() == expected
+
+    stored.write_bytes(_with(_sdn_entry(910001, "EMPRESA S.A.")).sdn)
+    designations.relink()
+    company = _by_key(seeded)["sdn:910001"]
+    assert (company.linked_to, _bases(seeded, company)) == ([], {})
+    assert _bases(seeded, _by_key(seeded)["sdn:900001"]) == {"cjng": "named"}

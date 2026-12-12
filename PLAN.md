@@ -34,7 +34,7 @@ Panels serve these goals; they are not goals in themselves. A new source does no
 - The corridor graph has no Gulf or Texas corridors and no southbound firearm edges.
 - About 17% of seizures state a smuggling method; news-seizure and method series are too short for change points.
 - China's Comtrade figures end in December 2024, and 20 watchlist codes are visible only as mirror trade.
-- The 34 designations recorded since 2026-12-09 have no actor links (IR 6).
+- Designations were barely linked to groups (IR 6): the review named the 34 recorded since 2026-12-09, but only 36 of all 1,440 had a link. **Closed 2026-12-11** (ADR 0021): OFAC's own "Linked To" statements now tie 359 of 1,440 to a known group, each marked as named, linked directly, or linked through one other party. The rest carry no OFAC link, or one that leads to no known group. U.S. persons' listings get none
 
 The Phase 3 gate:
 
@@ -53,8 +53,8 @@ The Phase 3 gate:
 **Built in Phase 3b (2026-11-29 to 12-07):** carrier tags and claim records (`extract-v14`, `uxs-v6`); the drone-records CSV export; the IR 8 collection-gap table; map snapshots; seizure deduplication (ADR 0017); the Mexico infrastructure layer (ADR 0018); news sitemaps in place of stalled GDELT feeds; new and restored outlets (ADR 0010 amendments 6–11).
 
 **Next, in order:**
-1. **Merge Phase 4** (`phase-4` into `main`), then start Phase 5 on a fresh branch.
-2. **Phase 5** (Central America, analysis and alerts), starting with the Phase 4 caveats that fit it: designation–actor links and the missing corridors.
+1. **Phase 4 merged 2026-12-11** (PR #7). Next: designation links (ADR 0021, branch `designation-links`).
+2. **Phase 5** (Central America, analysis and alerts), on a fresh branch, starting with the Phase 4 caveat that fits it: the missing corridors.
 3. **ADR 0015 follow-ups:** weekly layer 3 notes once candidates have run two weeks (from about 2026-12-12); news phrases start when that corpus has 100 older records (about late December).
 4. **Owner exports:** the PiX organization dataset; earlier PiX event history if available.
 

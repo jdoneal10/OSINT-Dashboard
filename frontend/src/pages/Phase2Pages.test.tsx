@@ -308,18 +308,44 @@ describe('Designations', () => {
             action_date: '2026-11-09',
             title: 'SDN listing',
             listed_parties: [{ name: 'EXAMPLE TRADING S.A.', type: 'entity' }],
-            actors: [],
+            linked_to: [
+              {
+                name: null,
+                type: 'individual',
+                source_url: 'https://example.org/person',
+                us_person: false,
+                linked_to: [
+                  {
+                    name: 'SINALOA CARTEL',
+                    type: 'group',
+                    source_url: 'https://example.org/group',
+                    us_person: false,
+                    linked_to: [],
+                  },
+                ],
+              },
+            ],
+            actors: [{ id: 7, name: 'Cartel de Sinaloa', basis: 'linked_via' }],
           },
         ],
       },
+      '/designations/groups': [
+        { id: 7, name: 'Cartel de Sinaloa', named: 2, linked: 5, linked_via: 67 },
+      ],
     })
     expect(await screen.findByText('EXAMPLE TRADING S.A.')).toBeInTheDocument()
     expect(screen.getByTitle(/carries no listing date/)).toHaveTextContent('≤ 2026-11-09')
+    expect(screen.getByRole('link', { name: 'a listed individual' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'SINALOA CARTEL' })).toBeInTheDocument()
+    expect(screen.getByText('· through a linked party')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('option', { name: 'Cartel de Sinaloa (74)' }),
+    ).toBeInTheDocument()
     const first = fetchMock.mock.calls
       .map(([u]) => String(u))
-      .find((u) => u.startsWith('/api/designations'))
+      .find((u) => u.startsWith('/api/designations?'))
     expect(first).not.toContain('include_individual_listings')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Include individual listings' }))
-    expect(screen.getByText(/does not profile or track people/)).toBeInTheDocument()
+    expect(screen.getByText(/not proof of membership/)).toBeInTheDocument()
   })
 })

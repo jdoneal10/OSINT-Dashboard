@@ -69,7 +69,8 @@ docs/            architecture.md, data-sources.md, decisions/ (ADRs)
 - `make ingest SOURCE=acled SINCE=2018-01-01` — ACLED backfill (omit `SINCE` for an incremental pull; `DELETED=1` for deletion reconciliation)
 - `make ingest SOURCE=cbp` — newest CBP files (`ALL=1` for every robots-allowed series; `FILE=path` to import a manually downloaded file)
 - `make ingest SOURCE=news [FEED=slug]` — RSS/listing/GDELT feeds registered in `data/reference/feeds.yaml`; `FEED=anam ALL=1` backfills every year of a feed with yearly listings (ANAM, ADR 0019 part 3)
-- `make ingest SOURCE=designations` — OFAC SDN (regional programs) and Federal Register FTO/SDGT notices
+- `make ingest SOURCE=designations` — OFAC SDN (regional programs) and Federal Register FTO/SDGT notices. Each listing keeps the parties OFAC says it is linked to, two steps at most, and the known groups they reach; a U.S. person's listing gets none (ADR 0021)
+- `cd backend && uv run python -m app.ingest.designations --relink` — rebuild those links from the newest stored SDN file (after an alias or group changes; an unchanged OFAC list is skipped by the ingester)
 - `make ingest SOURCE=sesnsp FILE=path` — SESNSP municipal crime file (manual download; automated access is blocked)
 - `make ingest SOURCE=pixtoday FILE=path` — PiX events export (owner download; robots.txt blocks fetching); one document per X post, rule-4 rows dropped (ADR 0010 amendment 4)
 - `make ingest SOURCE=infrastructure FILE=path` — PiX infrastructure export (owner download; OpenStreetMap and NGA GeoNames points); security-force positions dropped at import (ADR 0018); feeds the operational map's Infrastructure layer

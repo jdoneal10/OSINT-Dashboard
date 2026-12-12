@@ -309,7 +309,7 @@ _MOVE_LINKS = (
     # (table, key columns other than actor_id): copy DROP's rows to KEEP unless KEEP has the
     # same row, then delete what is left of DROP's.
     ("actor_events", ("event_id", "role")),
-    ("designation_actors", ("designation_id",)),
+    ("designation_actors", ("designation_id", "basis")),
 )
 
 
@@ -328,6 +328,12 @@ def merge(session: Session, keep: int, drop: int, why: str) -> dict[str, int]:
         raise ValueError(f"no actor {keep if kept is None else drop}")
     params = {"keep": keep, "drop": drop}
     moved: dict[str, int] = {}
+    # An action that names DROP names the group, even where KEEP was only linked to it.
+    _count(
+        session, "UPDATE designation_actors k SET basis = 'named' WHERE actor_id = :keep "
+        "AND EXISTS (SELECT 1 FROM designation_actors d WHERE d.actor_id = :drop "
+        "AND d.designation_id = k.designation_id AND d.basis = 'named')", params,
+    )  # fmt: skip
     for table, cols in _MOVE_LINKS:  # fixed table and column names, never user input
         names = ", ".join(cols)
         sql = (

@@ -741,7 +741,9 @@ DESIGNATION_TYPES = ("fto", "sdgt", "sdn", "indictment", "other")
 
 class Designation(ProvenanceMixin, TimestampMixin, Base):
     """FTO / OFAC / DOJ actions. ``listed_parties`` holds names exactly as they appear in
-    the public record; they are attributes of the record, never standalone entities."""
+    the public record; they are attributes of the record, never standalone entities.
+    ``linked_to`` holds the parties OFAC says the listing is linked to, each with the parties
+    that one is linked to in turn (two steps at most; ADR 0021)."""
 
     __tablename__ = "designations"
     __table_args__ = (
@@ -756,13 +758,22 @@ class Designation(ProvenanceMixin, TimestampMixin, Base):
     action_date: Mapped[dt.date] = mapped_column(Date, index=True)
     title: Mapped[str] = mapped_column(Text)
     listed_parties: Mapped[list[dict[str, Any]]] = mapped_column(default=list)
+    linked_to: Mapped[list[dict[str, Any]]] = mapped_column(
+        default=list, server_default=text("'[]'::jsonb")
+    )
 
+
+# How a designation reaches an actor: the action names the group itself, OFAC says the listed
+# party is linked to it, or OFAC links the listed party to another one that is linked to it.
+DESIGNATION_LINK_BASES = ("named", "linked", "linked_via")
 
 designation_actors = Table(
     "designation_actors",
     Base.metadata,
     Column("designation_id", ForeignKey("designations.id", ondelete="CASCADE"), primary_key=True),
     Column("actor_id", ForeignKey("actors.id", ondelete="CASCADE"), primary_key=True),
+    Column("basis", String(16), nullable=False, server_default="named"),
+    _check_in("basis", DESIGNATION_LINK_BASES, "basis"),
 )
 
 
