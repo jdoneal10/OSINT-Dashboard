@@ -24,7 +24,8 @@ class ActorOut(BaseModel):
     parent_id: int | None
     aliases: list[str]
     event_count: int
-    designation_count: int
+    designation_count: int  # actions that name the group itself
+    linked_listing_count: int  # OFAC listings linked to it, directly or through another party
 
 
 @router.get("", response_model=list[ActorOut])
@@ -43,11 +44,17 @@ def list_actors(
     )
     designations = (
         select(func.count())
-        .where(designation_actors.c.actor_id == Actor.id)
+        .where(designation_actors.c.actor_id == Actor.id, designation_actors.c.basis == "named")
         .correlate(Actor)
         .scalar_subquery()
     )
-    stmt = select(Actor, events.label("n_events"), designations)
+    linked = (
+        select(func.count())
+        .where(designation_actors.c.actor_id == Actor.id, designation_actors.c.basis != "named")
+        .correlate(Actor)
+        .scalar_subquery()
+    )
+    stmt = select(Actor, events.label("n_events"), designations, linked)
     if q:
         key = f"%{normalize_alias(q)}%"
         stmt = stmt.where(
@@ -63,7 +70,7 @@ def list_actors(
     if with_events:
         stmt = stmt.where(events > 0)
     rows = session.execute(stmt.order_by(events.desc(), Actor.canonical_name).limit(limit)).all()
-    ids = [a.id for a, _, _ in rows]
+    ids = [a.id for a, *_ in rows]
     aliases: dict[int, list[str]] = {}
     for actor_id, alias in session.execute(
         select(ActorAlias.actor_id, ActorAlias.alias)
@@ -81,6 +88,7 @@ def list_actors(
             aliases=aliases.get(a.id, []),
             event_count=n,
             designation_count=d,
+            linked_listing_count=k,
         )
-        for a, n, d in rows
+        for a, n, d, k in rows
     ]

@@ -403,7 +403,25 @@ export interface DesignationRecord {
   action_date: string
   title: string
   listed_parties: { name: string; type: string; aliases?: string[] }[]
-  actors: { id: number; name: string }[]
+  linked_to: LinkedParty[]
+  actors: { id: number; name: string; basis: 'named' | 'linked' | 'linked_via' }[]
+}
+
+/** A party OFAC says a listing is linked to (ADR 0021). A null name is withheld. */
+export interface LinkedParty {
+  name: string | null
+  type: string
+  source_url: string | null
+  us_person: boolean
+  linked_to: LinkedParty[]
+}
+
+export interface LinkedGroup {
+  id: number
+  name: string
+  named: number
+  linked: number
+  linked_via: number
 }
 
 export interface DesignationPage {

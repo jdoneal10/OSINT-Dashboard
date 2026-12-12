@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api import labels
 from app.db.models import (
+    Actor,
     CrimeIncidence,
     Designation,
     Document,
@@ -17,6 +18,7 @@ from app.db.models import (
     LLMUsage,
     Seizure,
     Source,
+    designation_actors,
     event_documents,
     seizure_documents,
 )
@@ -243,6 +245,62 @@ def test_designations_hide_individual_listings(client: TestClient, seeded: Sessi
     tok = client.get("/designations", params={"program": "sdntk"}).json()
     assert tok["total"] == 1  # token match on "SDGT;SDNTK"
     assert client.get("/designations", params={"program": "SDN"}).json()["total"] == 0
+
+
+def test_designation_links_hide_people_by_default(client: TestClient, seeded: Session) -> None:
+    ofac = seeded.scalars(select(Source.id).where(Source.slug == "ofac")).one()
+    cjng = seeded.scalars(select(Actor).where(Actor.slug == "cjng")).one()
+    group = {"name": "CJNG", "type": "group", "source_url": "https://example.org/1"}
+    person = {"name": "SYNTHETIC PERSON", "type": "individual", "linked_to": [group]}
+    withheld = {"name": None, "type": "individual", "us_person": True}
+    listing = Designation(
+        source_id=ofac, source_key="1", retrieved_at=NOW, designation_type="sdn",
+        program="SDNTK", action="listed", action_date=dt.date(2026, 1, 1), title="X",
+        listed_parties=[{"name": "EXAMPLE TRADING S.A.", "type": "entity"}],
+        linked_to=[person, withheld],
+    )  # fmt: skip
+    seeded.add(listing)
+    seeded.flush()
+    seeded.execute(
+        designation_actors.insert().values(
+            designation_id=listing.id, actor_id=cjng.id, basis="linked_via"
+        )
+    )
+    seeded.commit()
+
+    item = client.get("/designations", params={"actor": cjng.id}).json()["items"][0]
+    assert [(p["name"], p["us_person"]) for p in item["linked_to"]] == [(None, False), (None, True)]
+    assert item["linked_to"][0]["linked_to"][0]["name"] == "CJNG"
+    assert item["actors"] == [{"id": cjng.id, "name": cjng.canonical_name, "basis": "linked_via"}]
+    shown = client.get("/designations", params={"include_individual_listings": True}).json()
+    assert [p["name"] for p in shown["items"][0]["linked_to"]] == ["SYNTHETIC PERSON", None]
+
+    assert client.get("/designations/groups").json() == [
+        {"id": cjng.id, "name": cjng.canonical_name, "named": 0, "linked": 0, "linked_via": 1}
+    ]
+    # a person's own listing counts only when individual listings are shown
+    individual = Designation(
+        source_id=ofac, source_key="2", retrieved_at=NOW, designation_type="sdn",
+        program="SDNTK", action="listed", action_date=dt.date(2026, 1, 1), title="SDN listing",
+        listed_parties=[{"name": "SYNTHETIC PERSON", "type": "individual"}], linked_to=[group],
+    )  # fmt: skip
+    seeded.add(individual)
+    seeded.flush()
+    seeded.execute(
+        designation_actors.insert().values(
+            designation_id=individual.id, actor_id=cjng.id, basis="linked"
+        )
+    )
+    seeded.commit()
+    for people, linked in ((False, 0), (True, 1)):
+        params = {"include_individual_listings": people}
+        assert client.get("/designations/groups", params=params).json()[0]["linked"] == linked
+        listed = client.get("/designations", params={**params, "actor": cjng.id}).json()
+        assert listed["total"] == 1 + linked
+    actor = next(
+        a for a in client.get("/actors", params={"q": "cjng"}).json() if a["id"] == cjng.id
+    )
+    assert (actor["designation_count"], actor["linked_listing_count"]) == (0, 2)
 
 
 # --------------------------------------------------------------------------- crime incidence

@@ -160,6 +160,13 @@ export const useDesignations = (params: Record<string, unknown>) =>
     placeholderData: keepPreviousData,
   })
 
+export const useDesignationGroups = (params: Record<string, unknown>) =>
+  useQuery({
+    queryKey: ['designations', 'groups', params],
+    queryFn: ({ signal }) => api.designationGroups(params, { signal }),
+    placeholderData: keepPreviousData,
+  })
+
 export const useCrimeMeta = () =>
   useQuery({ queryKey: ['crime', 'meta'], queryFn: ({ signal }) => api.crimeMeta({ signal }) })
 

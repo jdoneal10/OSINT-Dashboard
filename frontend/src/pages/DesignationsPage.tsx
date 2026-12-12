@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useDesignations } from '../api/hooks'
+import { useDesignationGroups, useDesignations } from '../api/hooks'
+import type { LinkedParty } from '../api/types'
 import Panel from '../components/news/Panel'
 
 const TYPES = [
@@ -14,14 +15,57 @@ const PAGE = 50
 const INPUT =
   'border-ink-700 bg-ink-800 text-ink-100 rounded border px-2 py-1 text-xs focus:border-sky-500 focus:outline-none'
 
+const BASIS = {
+  named: 'named in the action',
+  linked: 'linked by OFAC',
+  linked_via: 'through a linked party',
+}
+
+function partyLabel(p: LinkedParty) {
+  if (p.name) return p.name
+  if (p.us_person) return 'a U.S. person (name withheld)'
+  return p.type === 'individual' ? 'a listed individual' : 'a party not found on the list'
+}
+
+/** OFAC's links, one indent per step, each with its own OFAC record. */
+function Links({ parties, step = 1 }: { parties: LinkedParty[]; step?: number }) {
+  return (
+    <ul className={step > 1 ? 'border-ink-700 ml-1 border-l pl-2' : 'mt-1'}>
+      {parties.map((p, i) => (
+        <li key={`${p.name ?? p.type}-${i}`} className="text-ink-500">
+          {step > 1 ? 'in turn linked to ' : 'Linked to '}
+          {p.source_url ? (
+            <a
+              href={p.source_url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="text-ink-300 hover:underline"
+            >
+              {partyLabel(p)}
+            </a>
+          ) : (
+            <span className="text-ink-300">{partyLabel(p)}</span>
+          )}
+          {p.linked_to.length > 0 && <Links parties={p.linked_to} step={step + 1} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export default function DesignationsPage() {
   const [type, setType] = useState('')
   const [program, setProgram] = useState('')
   const [individuals, setIndividuals] = useState(false)
+  const [group, setGroup] = useState('')
   const [offset, setOffset] = useState(0)
+  const { data: groups } = useDesignationGroups({
+    include_individual_listings: individuals || undefined,
+  })
   const { data, isPending, error, isFetching } = useDesignations({
     type: type || undefined,
     program: program || undefined,
+    actor: group || undefined,
     include_individual_listings: individuals || undefined,
     limit: PAGE,
     offset,
@@ -68,6 +112,19 @@ export default function DesignationsPage() {
               </option>
             ))}
           </select>
+          <select
+            aria-label="Group"
+            value={group}
+            onChange={(e) => reset(setGroup)(e.target.value)}
+            className={INPUT}
+          >
+            <option value="">All groups</option>
+            {groups?.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name} ({g.named + g.linked + g.linked_via})
+              </option>
+            ))}
+          </select>
           <label className="text-ink-300 flex items-center gap-2 text-xs">
             <input
               type="checkbox"
@@ -80,8 +137,9 @@ export default function DesignationsPage() {
         </header>
         {individuals && (
           <p className="rounded border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-            Individuals appear only as named in the public OFAC record, as an attribute of that
-            listing. This dashboard does not profile or track people.
+            Individuals appear only as named in the public OFAC record, with the parties OFAC links
+            them to. A link is OFAC&apos;s statement, not proof of membership. U.S. persons&apos;
+            listings carry no links.
           </p>
         )}
         {error && <p className="text-sm text-rose-300">{error.message}</p>}
@@ -103,7 +161,7 @@ export default function DesignationsPage() {
                   <th className="pr-3">Type</th>
                   <th className="pr-3">Program</th>
                   <th className="pr-3">Listed party</th>
-                  <th className="pr-3">Linked organizations</th>
+                  <th className="pr-3">Known groups</th>
                   <th>Record</th>
                 </tr>
               </thead>
@@ -131,9 +189,16 @@ export default function DesignationsPage() {
                       {d.designation_type !== 'sdn' && (
                         <div className="text-ink-500 mt-0.5">{d.title}</div>
                       )}
+                      {d.linked_to.length > 0 && <Links parties={d.linked_to} />}
                     </td>
                     <td className="text-ink-300 pr-3">
-                      {d.actors.map((a) => a.name).join(', ') || '—'}
+                      {d.actors.length === 0 && '—'}
+                      {d.actors.map((a) => (
+                        <div key={a.id}>
+                          {a.name}
+                          <span className="text-ink-500"> · {BASIS[a.basis]}</span>
+                        </div>
+                      ))}
                     </td>
                     <td>
                       {d.source_url ? (
@@ -179,6 +244,13 @@ export default function DesignationsPage() {
         <p className="text-ink-500 text-[11px]">
           Sources: U.S. Treasury OFAC SDN list; Federal Register (Department of State notices). U.S.
           government works.
+        </p>
+        <p className="text-ink-500 text-[11px]">
+          Links are OFAC&apos;s own (&quot;Linked To&quot;). They mean OFAC listed the party for a
+          tie to the other, such as ownership, control, support or acting on its behalf; OFAC does
+          not say which, and they do not show membership. A group reached through a linked party is
+          one step weaker than a direct link. A listing with no known group may still have one OFAC
+          does not state.
         </p>
       </div>
     </div>

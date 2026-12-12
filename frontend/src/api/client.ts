@@ -12,6 +12,7 @@ import type {
   CrimeChoropleth,
   CrimeMethodology,
   DesignationPage,
+  LinkedGroup,
   TopicLabelInput,
   TopicLabelRecord,
   TopicReview,
@@ -203,6 +204,8 @@ export const api = {
   cluster: (id: number, init?: RequestInit) => getJson<ClusterDetail>(`/clusters/${id}`, init),
   designations: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<DesignationPage>(`/designations${toQuery(params)}`, init),
+  designationGroups: (params: Record<string, unknown>, init?: RequestInit) =>
+    getJson<LinkedGroup[]>(`/designations/groups${toQuery(params)}`, init),
   crimeMeta: (init?: RequestInit) => getJson<CrimeMethodology[]>('/crime-incidence/meta', init),
   crime: (params: Record<string, unknown>, init?: RequestInit) =>
     getJson<CrimeChoropleth>(`/crime-incidence${toQuery(params)}`, init),

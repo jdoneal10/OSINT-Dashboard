@@ -1,10 +1,21 @@
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Actor, ActorAlias, Annotation, Event, actor_events
+from app.db.models import (
+    Actor,
+    ActorAlias,
+    Annotation,
+    Designation,
+    Event,
+    Source,
+    actor_events,
+    designation_actors,
+)
 from app.enrich.actors import (
     ActorIndex,
     actor_type_for,
@@ -184,6 +195,34 @@ def test_news_spelling_finds_the_curated_actor_by_its_loose_key(seeded: Session)
     two = index.create("Ejemplo Norte Cartel", "Ejemplo Norte Cartel", "armed_group")
     assert one != two
     assert index.match("Cártel del Ejemplo Norte") is None
+
+
+def test_merge_keeps_the_basis_of_designation_links(seeded: Session) -> None:
+    keep = seeded.scalars(select(Actor.id).where(Actor.slug == "cjng")).one()
+    ofac = seeded.scalars(select(Source.id).where(Source.slug == "ofac")).one()
+    drop = Actor(slug="dup-cjng", canonical_name="Cártel Duplicado Ejemplo",
+                 actor_type="armed_group", sources=[])  # fmt: skip
+    listings = [
+        Designation(source_id=ofac, source_key=f"t{n}", retrieved_at=dt.datetime.now(dt.UTC),
+                    designation_type="sdn", action="listed", action_date=dt.date(2026, 1, 1),
+                    title="X", listed_parties=[])
+        for n in range(2)
+    ]  # fmt: skip
+    seeded.add_all([drop, *listings])
+    seeded.flush()
+    moved, both = listings
+    for designation, actor_id, basis in (
+        (moved, drop.id, "linked_via"), (both, drop.id, "named"), (both, keep, "linked"),
+    ):  # fmt: skip
+        seeded.execute(designation_actors.insert().values(
+            designation_id=designation.id, actor_id=actor_id, basis=basis))  # fmt: skip
+    merge(seeded, keep, drop.id, "test")
+    rows = seeded.execute(
+        select(designation_actors.c.designation_id, designation_actors.c.basis).where(
+            designation_actors.c.actor_id == keep
+        )
+    ).all()
+    assert {(d, b) for d, b in rows} == {(moved.id, "linked_via"), (both.id, "named")}
 
 
 def test_merge_moves_every_link_alias_and_citation(seeded: Session) -> None:
