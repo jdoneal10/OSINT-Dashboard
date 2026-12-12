@@ -103,3 +103,32 @@ def test_families_name_their_groups(seeded: Session, client: TestClient) -> None
     assert methods["MX-SON"] == "Sonora"
     assert fams["cbp-seizures-ports"]["group_names"]["Fentanyl"] == "Fentanyl"
     assert fams["news-seizures"]["group_names"]["precursor"] == "Precursor"
+    ports = fams["news-seizures-ports"]["group_names"]
+    assert ports["drugs"] == "Drugs and precursors"
+    assert ports["money"] == "Cash and monetary instruments"
+
+
+def test_port_seizures_count_once_by_mexican_port(seeded: Session, client: TestClient) -> None:
+    from app.db.models import Node  # noqa: PLC0415
+
+    nodes = {slug: nid for slug, nid in seeded.execute(select(Node.slug, Node.id).where(
+        Node.slug.in_(("mx-air-aicm", "mx-port-manzanillo"))))}  # fmt: skip
+    first = _seizure(seeded, "P1", "methamphetamine", NOV, "MX-CMX")
+    _seizure(seeded, "P2", "methamphetamine", NOV, "MX-CMX", duplicate_of=first)
+    _seizure(seeded, "P3", "cash", DEC, "MX-CMX")
+    _seizure(seeded, "P4", "precursor chemicals", DEC, "MX-COL")
+    for key, slug in (("P1", "mx-air-aicm"), ("P2", "mx-air-aicm"), ("P3", "mx-air-aicm"),
+                      ("P4", "mx-port-manzanillo")):  # fmt: skip
+        seeded.execute(
+            Seizure.__table__.update().where(Seizure.source_key == key).values(node_id=nodes[slug])
+        )
+    seeded.flush()
+    drugs = routes.port_seizure_counts(seeded, "drugs")
+    assert drugs == {"mx-air-aicm": {NOV.replace(day=1): 1.0},
+                     "mx-port-manzanillo": {DEC.replace(day=1): 1.0}}  # fmt: skip
+    assert routes.port_seizure_counts(seeded, "money") == {"mx-air-aicm": {DEC.replace(day=1): 1.0}}
+    seeded.commit()
+    body = client.get("/routes/indicators", params={"family": "news-seizures-ports",
+                                                    "group": "all"}).json()  # fmt: skip
+    assert {n["slug"] for n in body["nodes"]} == {"mx-air-aicm", "mx-port-manzanillo"}
+    assert body["changes"] == []  # too sparse for change points

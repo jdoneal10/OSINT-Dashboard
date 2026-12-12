@@ -9,7 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import Event, Seizure, Source
-from app.enrich.geocode import area_names, geocode, in_aoi, repair, resolve_state
+from app.enrich.geocode import (
+    area_names,
+    facility_slug,
+    geocode,
+    in_aoi,
+    repair,
+    resolve_state,
+)
 from app.reference.inegi_load import load
 
 FIX = Path(__file__).parent / "fixtures" / "inegi"
@@ -130,9 +137,14 @@ def test_area_names_come_from_the_gazetteer(gazetteer: Session) -> None:
 
 
 def test_state_given_as_the_municipality(gazetteer: Session) -> None:
-    r = geocode(gazetteer, place="Aduana de carga del AICM", municipality="CDMX", state=None)
+    r = geocode(gazetteer, place="Aduana de carga", municipality="CDMX", state=None)
     assert r is not None
     assert (r.admin1_code, r.precision) == ("MX-CMX", 3)
+    # Naming the airport takes its corridor node.
+    r = geocode(gazetteer, place="Aduana de carga del AICM", municipality="CDMX", state=None)
+    assert r is not None
+    assert (r.admin1_code, r.precision) == ("MX-CMX", 2)
+    assert r.node_id is not None
 
 
 def test_repair_geocodes_stored_locations_again(gazetteer: Session) -> None:
@@ -150,7 +162,9 @@ def test_repair_geocodes_stored_locations_again(gazetteer: Session) -> None:
     gazetteer.add_all([ev, sz, old])
     gazetteer.flush()
     assert repair(gazetteer) == {"events_unlocated": 1, "events_resolvable": 1,
-                                 "seizures_unlocated": 1, "seizures_resolvable": 1}  # fmt: skip
+                                 "seizures_unlocated": 1, "seizures_resolvable": 1,
+                                 "seizures_to_facility": 0,
+                                 "originals_to_facility": 0}  # fmt: skip
     assert ev.admin1_code is None  # nothing changes without apply
     repair(gazetteer, apply=True)
     for row in (ev, sz, old):
@@ -161,3 +175,66 @@ def test_repair_geocodes_stored_locations_again(gazetteer: Session) -> None:
     assert sz.geom is not None
     assert old.geom is None
     assert repair(gazetteer)["events_unlocated"] == 0
+
+
+@pytest.mark.parametrize(
+    ("mention", "slug"),
+    [
+        ("Aeropuerto Internacional de Toluca, recinto fiscal aduanal", "mx-air-toluca"),
+        ("Aeropuerto Internacional Mariano Escobedo", "mx-air-monterrey"),
+        ("Sección Aduanera del Centro Postal Mecanizado, AICM", "mx-air-aicm"),
+        ("Aduana del Aeropuerto Internacional Felipe Ángeles (AIFA)", "mx-air-aifa"),
+        ("Recinto portuario de Manzanillo", "mx-port-manzanillo"),
+        ("Port of Lázaro Cárdenas", "mx-port-lazaro-cardenas"),
+        ("Aduana de Veracruz", "mx-port-veracruz"),
+        ("puerto de Mazatlán", None),  # the city: the press calls port cities "el puerto"
+        ("terminal de autobuses de Manzanillo", None),
+        ("Aduana de Nuevo Progreso", None),  # the Tamaulipas crossing, not Yucatán's port
+        ("Aeropuerto Internacional de Cancún", None),  # not on the corridor graph
+        ("empresa de mensajería en el recinto fiscal Aduana Toluca", None),  # no airport word
+        ("Toluca", None),
+        (None, None),
+    ],
+)
+def test_facility_slug(mention: str | None, slug: str | None) -> None:
+    assert facility_slug(mention) == slug
+
+
+def test_mexican_airport_takes_the_node(gazetteer: Session) -> None:
+    r = geocode(gazetteer, place="Aeropuerto Internacional de Toluca", municipality="Toluca",
+                state="Estado de México")  # fmt: skip
+    assert r is not None
+    assert (r.matched, r.precision, r.admin1_code) == ("Toluca International Airport", 2, "MX-MEX")
+    assert r.node_id is not None
+    # A facility in another state than the one reported keeps the report's location.
+    other = geocode(gazetteer, place="Aeropuerto Internacional de Toluca", municipality=None,
+                    state="Jalisco")  # fmt: skip
+    assert other is not None
+    assert other.node_id is None
+    assert other.admin1_code == "MX-JAL"
+
+
+def test_repair_links_located_seizures_to_facilities(gazetteer: Session) -> None:
+    src = gazetteer.scalars(select(Source).where(Source.slug == "acled")).one()
+    location = {"place": "Aduana de carga del AICM", "state": "Ciudad de México",
+                "country": "Mexico"}  # fmt: skip
+    sz = Seizure(source_id=src.id, source_key="FAC1:s0", retrieved_at=dt.datetime.now(dt.UTC),
+                 seizure_date=dt.date(2026, 12, 1), substance="cocaine", location=location,
+                 geom="SRID=4326;POINT(-99.13 19.43)", admin1_code="MX-CMX")  # fmt: skip
+    gazetteer.add(sz)
+    gazetteer.flush()
+    # An older counted-once report of the same seizure, extracted before locations were kept.
+    original = Seizure(source_id=src.id, source_key="FAC0:s0", retrieved_at=sz.retrieved_at,
+                       seizure_date=sz.seizure_date, substance="cocaine")  # fmt: skip
+    gazetteer.add(original)
+    gazetteer.flush()
+    sz.duplicate_of_id = original.id
+    assert repair(gazetteer)["seizures_to_facility"] == 1
+    assert sz.node_id is None  # nothing changes without apply
+    repair(gazetteer, apply=True)
+    gazetteer.refresh(sz)
+    assert sz.node_id is not None
+    assert sz.admin1_code == "MX-CMX"
+    gazetteer.refresh(original)
+    assert original.node_id == sz.node_id
+    assert repair(gazetteer)["seizures_to_facility"] == 0

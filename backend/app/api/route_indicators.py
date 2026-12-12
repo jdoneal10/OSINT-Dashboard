@@ -64,7 +64,7 @@ def _family(f: routes.Family, states: dict[str, str]) -> FamilyOut:
     def name(g: str) -> str:
         if g == "all":
             return "All of Mexico" if f.slug in routes.METHOD_FIELDS else "All"
-        return states.get(g, g[:1].upper() + g[1:])
+        return states.get(g) or routes.GROUP_NAMES.get(g) or g[:1].upper() + g[1:]
 
     return FamilyOut(
         slug=f.slug,

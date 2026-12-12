@@ -783,6 +783,7 @@ _SUBSTANCE_SYNONYMS = {
     "cryptocurrency mining rigs": "crypto-mining equipment",
     "bitcoin mining equipment": "crypto-mining equipment",
     "equipo de minería de criptomonedas": "crypto-mining equipment",
+    "ketamina": "ketamine",
     "cheque": "monetary instruments",
     "cheques": "monetary instruments",
     "check": "monetary instruments",

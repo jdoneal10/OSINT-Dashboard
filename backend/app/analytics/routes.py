@@ -87,6 +87,13 @@ METHOD_NOTICE = (
     "began 2026-11-11, so the series is too short for change points; it shows the method mix "
     "and builds history. Media attention and reporting habits shape which methods get named."
 )
+PORT_NOTICE = (
+    "Seizures each counted once (ADR 0017) whose source names a Mexican seaport or airport on "
+    "the corridor graph: customs (ANAM) and FGR releases back to 2022, news since 2026-11-11. "
+    "It shows where seizures were reported, not how much flow each port carries: releases "
+    "cover some ports far more than others. Too sparse for change points. Airports and ports "
+    "not on the graph (Tijuana, Cancún) are left out."
+)
 SHARE_NOTICE = (
     "A change in share shows that flow moved between nodes, not why. Change points are "
     "statistical cues for the analyst, not findings."
@@ -108,11 +115,15 @@ CBP_DRUGS = ("Fentanyl", "Methamphetamine", "Cocaine", "Heroin", "Marijuana")
 # lab regions, and the Baja California and Sonora transit hubs. A test keeps this in step.
 CORRIDOR_STATES = ("MX-BCN", "MX-COL", "MX-JAL", "MX-MIC", "MX-SIN", "MX-SON")
 # Seizure families that are smuggled loads; anything else whose substance names a drug counts.
-LOAD_FAMILIES = ("cocaine", "methamphetamine", "fentanyl", "marijuana", "heroin", "precursor")
+LOAD_FAMILIES = ("cocaine", "methamphetamine", "fentanyl", "marijuana", "heroin", "precursor",
+                 "ketamine")  # fmt: skip
 METHOD_FIELDS = {
     "news-seizure-methods": "conveyance",
     "news-seizure-concealment": "concealment",
 }
+MONEY_FAMILIES = ("cash", "instruments")
+# Display names for groups that are neither a drug type nor a state.
+GROUP_NAMES = {"drugs": "Drugs and precursors", "money": "Cash and monetary instruments"}
 NEWS_DRUGS = ("fentanyl", "methamphetamine", "cocaine", "marijuana", "precursor", "firearms")
 FAMILIES = {
     f.slug: f
@@ -130,6 +141,8 @@ FAMILIES = {
                "events", ("all",), ACLED_NOTICE),
         Family("news-seizures", "News-reported seizures in Mexico, by state",
                "seizures", NEWS_DRUGS, NEWS_NOTICE),
+        Family("news-seizures-ports", "Seizures at Mexican seaports and airports, by port",
+               "seizures", ("all", "drugs", "money"), PORT_NOTICE),
         Family("news-seizure-methods",
                "News-reported seizures in Mexico, by stated conveyance (all, or a corridor state)",
                "seizures", ("all", *CORRIDOR_STATES), METHOD_NOTICE),
@@ -244,6 +257,27 @@ def news_seizure_counts(session: Session, drug: str) -> Counts:
     return {k: dict(v) for k, v in out.items()}
 
 
+def port_seizure_counts(session: Session, group: str) -> Counts:
+    """Seizures counted once at Mexican seaports and airports, by node and month: all, drug
+    and precursor loads, or cash and monetary instruments."""
+    rows = session.execute(
+        select(Node.slug, Seizure.seizure_date, Seizure.substance)
+        .join(Node, Node.id == Seizure.node_id)
+        .where(Seizure.duplicate_of_id.is_(None), Node.node_type.in_(("seaport", "airport")))
+        .where(Node.country_iso3 == "MEX")
+    ).all()
+    out: Counts = defaultdict(lambda: defaultdict(float))
+    for slug, day, substance in rows:
+        money = seizure_family(substance) in MONEY_FAMILIES
+        if (
+            group == "all"
+            or (group == "money" and money)
+            or (group == "drugs" and is_load(substance))
+        ):
+            out[slug][day.replace(day=1)] += 1.0
+    return {k: dict(v) for k, v in out.items()}
+
+
 def is_load(substance: str) -> bool:
     fam = seizure_family(substance)
     return fam in LOAD_FAMILIES or "drug" in fam.lower()
@@ -288,6 +322,8 @@ def counts_for(session: Session, family: str, group: str) -> Counts:
         return attack_counts(session)
     if family == "news-seizures":
         return news_seizure_counts(session, group)
+    if family == "news-seizures-ports":
+        return port_seizure_counts(session, group)
     if family in METHOD_FIELDS:
         return method_counts(session, METHOD_FIELDS[family], group)[0]
     raise KeyError(family)
@@ -461,8 +497,8 @@ def indicator(session: Session, family: str, group: str) -> Indicator:
                    for m in months]
             for node in shares
         }  # fmt: skip
-    if family == "news-seizures":
-        return ind  # too short for change points
+    if family in ("news-seizures", "news-seizures-ports"):
+        return ind  # too short or too sparse for change points
     for node, share in shares.items():
         observed = [s for s in share if s is not None]
         if not observed or statistics.fmean(observed) < MIN_MEAN_SHARE:
