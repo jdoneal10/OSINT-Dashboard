@@ -25,10 +25,19 @@ figcaption b{display:block;font-size:14.5px}figcaption span{color:var(--ink2);fo
 table.data{border-collapse:collapse;margin-top:6px;width:100%%}table.data td,table.data th{padding:3px 8px;
 border-bottom:1px solid var(--rule);text-align:right}table.data td:first-child,table.data th:first-child{text-align:left}
 .map img{width:100%%;border-radius:8px;border:1px solid var(--rule)}
+figure.map,figure.tbl{margin:16px 0}.scroll{overflow-x:auto}
+.kicker{margin:42px 0 0;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3)}
+.kicker+h2{margin-top:4px}
+table.brief{border-collapse:collapse;width:100%%;margin-top:8px;font-size:13.5px;line-height:1.45}
+table.brief th{text-align:left;color:var(--ink2);font-weight:600;font-size:12px;letter-spacing:.04em;
+padding:6px 10px;border-bottom:1px solid var(--ink3);vertical-align:bottom}
+table.brief td{padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+table.brief td:first-child{font-weight:600}
 .rec{display:grid;grid-template-columns:110px 1fr;gap:4px 14px;margin:8px 0}
 .rec b{color:var(--ink2);font-size:12px;text-transform:uppercase;letter-spacing:.08em;padding-top:3px}
+.restricted{border:1px solid #e76624;border-radius:6px;padding:6px 12px;font-size:12.5px;font-weight:600;color:var(--ink)}
 .caveat{color:var(--ink3);font-size:12.5px;margin-top:10px}
 button.print{float:right;background:transparent;color:var(--ink2);border:1px solid var(--rule);
 border-radius:6px;padding:5px 10px;cursor:pointer}
 @media print{.banner{position:fixed}.banner.bottom{bottom:0}button.print{display:none}body{background:#fff;color:#111}
-.kj,figure,.bluf{break-inside:avoid}}
+.kj,figure,.bluf,table.brief tr{break-inside:avoid}}

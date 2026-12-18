@@ -11,10 +11,17 @@ data are frozen when the brief is written, so the product records what was known
 - ``<name>.pdf``: Letter portrait, light theme for print, vector charts, the banner on every
   page. For handing on without the dashboard.
 
-Both are initial analytic aids for the owner, not finished intelligence (CLAUDE.md). No
-ACLED-derived data goes into a briefing: it is meant to travel (ADR 0006 allows display with
-attribution, but a shareable product stays clear of it). Charts follow the dataviz method: one
+Both are initial analytic aids for the owner, not finished intelligence (CLAUDE.md). By default
+no ACLED-derived data goes into a briefing: it is meant to travel (ADR 0006 allows display with
+attribution, but a shareable product stays clear of it). A spec with ``acled: true`` is the
+owner's own copy: it may carry ACLED-derived data, and the header and every PDF page say it is
+not for distribution and give ACLED's attribution. Charts follow the dataviz method: one
 axis, fixed categorical order, thin marks, direct labels, a table view.
+
+Sections usually answer one IR. A section may instead carry a ``label`` and span IRs (a
+center of gravity analysis, an assumptions register), name the judgments it shows, and hold
+tables and map snapshots as well as charts. A map snapshot is the PNG the dashboard saved for
+``data/snapshots/<name>.json``; in the PDF it gets a landscape page.
 
 Run: ``cd backend && uv run python -m app.reports.briefing NAME``.
 """
@@ -50,6 +57,10 @@ ASSETS = Path(__file__).parent / "briefing_assets"
 CLASSIFICATION = "UNCLASSIFIED — OPEN-SOURCE INFORMATION ONLY"
 BANNER = "#007a33"
 DASHBOARD = "http://localhost:5173"
+ACLED_NOTE = (
+    "Owner use only, not for distribution. Contains ACLED-derived data: © ACLED "
+    "(acleddata.com), shown under ADR 0006. No raw ACLED data is reproduced."
+)
 REC_NOTE = (
     "Inputs to the owner's own judgment: collection, analysis and data quality. Nothing here "
     "targets a person or a security force."
@@ -83,13 +94,36 @@ class Judgment(BaseModel):
 
 
 class Section(BaseModel):
-    ir: int = Field(ge=1, le=9)
+    ir: int | None = Field(default=None, ge=1, le=9)
+    label: str = Field(default="", max_length=40)  # shown instead of "IR n" when set
     title: str = Field(min_length=1, max_length=80)
     question: str = Field(min_length=1, max_length=200)
-    answer: str = Field(min_length=1, max_length=400)
-    points: list[str] = Field(default_factory=list, max_length=8)
-    charts: list[str] = Field(default_factory=list, max_length=3)
-    caveats: str = Field(default="", max_length=400)
+    answer: str = Field(min_length=1, max_length=600)
+    judgments: list[str] = Field(default_factory=list, max_length=6)  # ids; default: by IR
+    points: list[str] = Field(default_factory=list, max_length=10)
+    tables: list[str] = Field(default_factory=list, max_length=4)
+    charts: list[str] = Field(default_factory=list, max_length=4)
+    maps: list[str] = Field(default_factory=list, max_length=2)
+    caveats: str = Field(default="", max_length=600)
+
+    def kicker(self) -> str:
+        return self.label or (f"IR {self.ir}" if self.ir else "")
+
+
+class Table(BaseModel):
+    """Rows of text; ``widths`` are relative column widths for the PDF."""
+
+    title: str = Field(min_length=1, max_length=100)
+    subtitle: str = Field(default="", max_length=240)
+    columns: list[str] = Field(min_length=2, max_length=7)
+    rows: list[list[str]] = Field(min_length=1, max_length=24)
+    widths: list[float] | None = None
+
+
+class MapRef(BaseModel):
+    snapshot: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    title: str = Field(min_length=1, max_length=100)
+    caption: str = Field(default="", max_length=400)
 
 
 class Recommendation(BaseModel):
@@ -123,13 +157,17 @@ class BriefSpec(BaseModel):
     disclaimer: str = Field(min_length=1, max_length=500)
     bluf: list[str] = Field(min_length=1, max_length=5)
     judgments: list[Judgment] = Field(min_length=1, max_length=10)
-    sections: list[Section] = Field(min_length=1, max_length=6)
+    sections: list[Section] = Field(min_length=1, max_length=12)
     recommendations: list[Recommendation] = Field(default_factory=list, max_length=8)
-    indicators: list[str] = Field(default_factory=list, max_length=8)
-    gaps: list[str] = Field(default_factory=list, max_length=6)
-    sources: list[str] = Field(default_factory=list, max_length=10)
+    indicators: list[str] = Field(default_factory=list, max_length=10)
+    gaps: list[str] = Field(default_factory=list, max_length=8)
+    sources: list[str] = Field(default_factory=list, max_length=12)
     charts: dict[str, Chart] = Field(default_factory=dict)
+    tables: dict[str, Table] = Field(default_factory=dict)
+    maps: dict[str, MapRef] = Field(default_factory=dict)  # placed by sections
     map: str | None = None  # a map snapshot in data/snapshots whose PNG is embedded
+    map_title: str = Field(default="The supply chain on one map", max_length=100)
+    acled: bool = False  # the owner's copy with ACLED-derived data (not for distribution)
 
 
 def spec_path(name: str) -> Path:
@@ -138,9 +176,20 @@ def spec_path(name: str) -> Path:
 
 def load(name: str) -> BriefSpec:
     spec = BriefSpec.model_validate(json.loads(spec_path(name).read_text(encoding="utf-8")))
-    missing = {c for s in spec.sections for c in s.charts} - set(spec.charts)
-    if missing:
-        raise ValueError(f"sections name charts the spec does not define: {sorted(missing)}")
+    for kind, named, defined in (
+        ("charts", {c for s in spec.sections for c in s.charts}, set(spec.charts)),
+        ("tables", {t for s in spec.sections for t in s.tables}, set(spec.tables)),
+        ("maps", {m for s in spec.sections for m in s.maps}, set(spec.maps)),
+        ("judgments", {j for s in spec.sections for j in s.judgments},
+         {j.id for j in spec.judgments}),
+    ):  # fmt: skip
+        if missing := named - defined:
+            raise ValueError(f"sections name {kind} the spec does not define: {sorted(missing)}")
+    for key, table in spec.tables.items():
+        if any(len(row) != len(table.columns) for row in table.rows):
+            raise ValueError(f"table {key}: every row needs one cell per column")
+        if table.widths is not None and len(table.widths) != len(table.columns):
+            raise ValueError(f"table {key}: give one width per column")
     for key, chart in spec.charts.items():
         if (chart.categories is None) == (chart.x is None):
             raise ValueError(f"chart {key}: give exactly one of categories or x")
@@ -157,11 +206,22 @@ def _fmt(value: float, fmt: Format) -> str:
     return f"{value:,.0f}"
 
 
-def _map_png(spec: BriefSpec) -> bytes | None:
-    if not spec.map:
+def _snapshot_png(name: str | None) -> bytes | None:
+    if not name:
         return None
-    path = get_settings().data_snapshots_dir / f"{spec.map}.png"
+    path = get_settings().data_snapshots_dir / f"{name}.png"
     return path.read_bytes() if path.is_file() else None
+
+
+def _map_png(spec: BriefSpec) -> bytes | None:
+    return _snapshot_png(spec.map)
+
+
+def _section_judgments(spec: BriefSpec, s: Section) -> list[Judgment]:
+    if s.judgments:
+        by_id = {j.id: j for j in spec.judgments}
+        return [by_id[i] for i in s.judgments]
+    return [j for j in spec.judgments if s.ir is not None and j.ir == s.ir]
 
 
 # --------------------------------------------------------------------------- HTML
@@ -205,9 +265,6 @@ SCRIPT = (ASSETS / "briefing.js").read_text(encoding="utf-8")  # %-format templa
 
 def render_html(spec: BriefSpec) -> str:
     esc = html.escape
-    by_ir: dict[int, list[Judgment]] = {}
-    for j in spec.judgments:
-        by_ir.setdefault(j.ir, []).append(j)
 
     def judgment(j: Judgment) -> str:
         return (
@@ -228,23 +285,49 @@ def render_html(spec: BriefSpec) -> str:
             f"<details><summary>Data table</summary>{_table(c)}</details></figure>"
         )
 
+    def brief_table(key: str) -> str:
+        t = spec.tables[key]
+        head = "".join(f"<th>{esc(c)}</th>" for c in t.columns)
+        body = "".join(
+            "<tr>" + "".join(f"<td>{_rich(cell)}</td>" for cell in row) + "</tr>" for row in t.rows
+        )
+        return (
+            f'<figure class="tbl"><figcaption><b>{esc(t.title)}</b><span>{esc(t.subtitle)}'
+            f'</span></figcaption><div class="scroll"><table class="brief"><tr>{head}</tr>'
+            f"{body}</table></div></figure>"
+        )
+
+    def map_figure(key: str) -> str:
+        m = spec.maps[key]
+        png = _snapshot_png(m.snapshot)
+        if png is None:
+            return f'<p class="caveat">Map snapshot {esc(m.snapshot)} has no saved PNG.</p>'
+        return (
+            f'<figure class="map"><figcaption><b>{esc(m.title)}</b><span>{esc(m.caption)}'
+            f'</span></figcaption><img alt="Map snapshot: {esc(m.title)}" '
+            f'src="data:image/png;base64,{base64.b64encode(png).decode()}"></figure>'
+        )
+
     sections = []
-    for s in spec.sections:
+    for n, s in enumerate(spec.sections, 1):
         points = "".join(f"<li>{_rich(p)}</li>" for p in s.points)
-        kjs = "".join(judgment(j) for j in by_ir.get(s.ir, []))
+        kjs = "".join(judgment(j) for j in _section_judgments(spec, s))
         charts = "".join(figure(k) for k in s.charts)
+        kicker = f'<p class="kicker">{esc(s.kicker())}</p>' if s.kicker() else ""
         sections.append(
-            f'<section id="ir{s.ir}"><h2>{esc(s.title)}</h2><p class="q">{esc(s.question)}</p>'
-            f'<p class="answer">{_rich(s.answer)}</p>'
+            f'<section id="s{n}">{kicker}<h2>{esc(s.title)}</h2>'
+            f'<p class="q">{esc(s.question)}</p><p class="answer">{_rich(s.answer)}</p>'
             + (f'<div class="grid">{kjs}</div>' if kjs else "")
+            + "".join(map_figure(k) for k in s.maps)
             + (f'<h3>Evidence</h3><ul class="points">{points}</ul>' if points else "")
+            + "".join(brief_table(k) for k in s.tables)
             + (f'<div class="charts">{charts}</div>' if charts else "")
             + (f'<p class="caveat">{_rich(s.caveats)}</p>' if s.caveats else "")
             + "</section>"
         )
     png = _map_png(spec)
     map_html = (
-        f'<section class="map" id="map"><h2>The supply chain on one map</h2>'
+        f'<section class="map" id="map"><h2>{esc(spec.map_title)}</h2>'
         f'<img alt="Map snapshot: {esc(spec.map or "")}" '
         f'src="data:image/png;base64,{base64.b64encode(png).decode()}"></section>'
         if png
@@ -259,8 +342,10 @@ def render_html(spec: BriefSpec) -> str:
         return "".join(f"<li>{_rich(i)}</li>" for i in items)
 
     nav = "".join(
-        f'<a href="#ir{s.ir}">{esc(s.title.split("·")[0].strip())}</a>' for s in spec.sections
+        f'<a href="#s{n}">{esc(s.title.split("·")[0].strip())}</a>'
+        for n, s in enumerate(spec.sections, 1)
     )
+    map_nav = '<a href="#map">Map</a>' if png else ""
     js = _echarts_js()
     palette = DARK
     script = SCRIPT % {
@@ -275,7 +360,8 @@ def render_html(spec: BriefSpec) -> str:
 <p class="fine">Cartel OSINT Dashboard · executive briefing · {esc(spec.date)}</p>
 <h1>{esc(spec.title)}</h1><p class="sub">{esc(spec.subtitle)}</p>
 <p class="fine">{esc(spec.disclaimer)}</p>
-<nav><a href="#bluf">Bottom line</a><a href="#map">Map</a>{nav}<a href="#recs">Recommendations</a>
+{f'<p class="restricted">{esc(ACLED_NOTE)}</p>' if spec.acled else ""}
+<nav><a href="#bluf">Bottom line</a>{map_nav}{nav}<a href="#recs">Recommendations</a>
 <a href="#watch">Indicators and gaps</a></nav>
 <div class="bluf" id="bluf"><h3>Bottom line up front</h3><ul>{lis(spec.bluf)}</ul></div>
 <h3>Key judgments</h3><div class="grid">{"".join(judgment(j) for j in spec.judgments)}</div>
@@ -311,6 +397,9 @@ class _Pdf:
             fig.patches.append(band)
             fig.text(0.5, (y0 + 7) / self.h, CLASSIFICATION, ha="center", fontsize=7.5,
                      color="#ffffff", fontweight="bold")  # fmt: skip
+        if self.spec.acled:
+            fig.text(0.5, 40 / self.h, ACLED_NOTE, ha="center", fontsize=6.4,
+                     color=LIGHT["ink2"], fontweight="bold")  # fmt: skip
         fig.text(MARGIN / self.w, 30 / self.h, f"{self.spec.title}  ·  {self.spec.date}",
                  fontsize=6.8, color=LIGHT["ink3"])  # fmt: skip
         fig.text(1 - MARGIN / self.w, 30 / self.h, f"page {self.n}", fontsize=6.8,
@@ -399,6 +488,57 @@ class _Pdf:
         _draw_chart(ax, c)
         self.y += height + 14
 
+    def table(self, t: Table, size: float = 7.3) -> None:
+        """Wrapped cells in rows; a row that does not fit starts a new page, header repeated."""
+        self.need(60)
+        self.text(t.title, 9.6, bold=True, gap=0)
+        if t.subtitle:
+            self.text(t.subtitle, 7.6, LIGHT["ink2"], gap=3)
+        total = self.w - 2 * MARGIN
+        weights = t.widths or [
+            max(6, min(40, max(len(r[i]) for r in [t.columns, *t.rows])))
+            for i in range(len(t.columns))
+        ]
+        widths = [total * w / sum(weights) for w in weights]
+        pad, line_h = 3.0, size * 1.28
+
+        def wrap(cell: str, width: float) -> list[str]:
+            chars = max(6, int((width - 2 * pad) / (size * 0.5)))
+            return textwrap.wrap(cell, chars) or [""]
+
+        def row(cells: list[str], *, header: bool) -> None:
+            lines = [wrap(c, w) for c, w in zip(cells, widths, strict=True)]
+            height = max(len(ls) for ls in lines) * line_h + 2 * pad
+            if self.fig is None or self.y + height > self.h - BOTTOM:
+                self.page()
+                if not header:
+                    row(t.columns, header=True)
+            fig = self.need(height)
+            top = 1 - self.y / self.h
+            if header:
+                fig.patches.append(Rectangle((MARGIN / self.w, top - height / self.h),
+                                             total / self.w, height / self.h,
+                                             transform=fig.transFigure, color=LIGHT["card"],
+                                             zorder=0))  # fmt: skip
+            x = MARGIN
+            color = LIGHT["ink2"] if header else LIGHT["ink"]
+            weight = "bold" if header else "normal"
+            for ls, w in zip(lines, widths, strict=True):
+                for k, line in enumerate(ls):
+                    ty = 1 - (self.y + pad + (k + 0.8) * line_h) / self.h
+                    fig.text((x + pad) / self.w, ty, line, fontsize=size, color=color,
+                             fontweight=weight)  # fmt: skip
+                x += w
+            self.y += height
+            y = 1 - self.y / self.h
+            fig.add_artist(Line2D([MARGIN / self.w, 1 - MARGIN / self.w], [y, y],
+                                  color=LIGHT["rule"], lw=0.5))  # fmt: skip
+
+        row(t.columns, header=True)
+        for r in t.rows:
+            row(r, header=False)
+        self.y += 12
+
     def image(self, png: bytes) -> None:
         img = mpimg.imread(io.BytesIO(png), format="png")
         h_px, w_px = img.shape[0], img.shape[1]
@@ -483,9 +623,6 @@ def _closing(pdf: _Pdf, spec: BriefSpec) -> None:
 
 def render_pdf(spec: BriefSpec, path: Path, preview: Path | None = None) -> None:
     plt.rcParams["font.family"] = FONTS
-    by_ir: dict[int, list[Judgment]] = {}
-    for j in spec.judgments:
-        by_ir.setdefault(j.ir, []).append(j)
     with PdfPages(path, metadata={"Title": spec.title, "Subject": CLASSIFICATION}) as pages:
         pdf = _Pdf(pages, spec, preview)
         pdf.page()
@@ -506,42 +643,63 @@ def render_pdf(spec: BriefSpec, path: Path, preview: Path | None = None) -> None
         png = _map_png(spec)
         if png:
             pdf.page(landscape=True)
-            pdf.text("THE SUPPLY CHAIN ON ONE MAP", 8, LIGHT["ink2"], bold=True, gap=4)
+            pdf.text(spec.map_title.upper(), 8, LIGHT["ink2"], bold=True, gap=4)
             pdf.image(png)
         for s in spec.sections:
-            pdf.section_break()
-            pdf.text(s.title, 14, bold=True, gap=2)
-            pdf.text(s.question, 9, LIGHT["ink2"], italic=True, gap=4)
-            pdf.text(s.answer, 10.4, bold=True, gap=8)
-            for j in by_ir.get(s.ir, []):
-                pdf.judgment(j)
-            if s.points:
-                pdf.text("EVIDENCE", 8, LIGHT["ink2"], bold=True, gap=3)
-                for p in s.points:
-                    pdf.text(p, 8.8, bullet="•", gap=2)
-                pdf.y += 6
-            for key in s.charts:
-                pdf.chart(spec.charts[key])
-            if s.caveats:
-                pdf.text(s.caveats, 7.6, LIGHT["ink3"], italic=True, gap=4)
+            _pdf_section(pdf, spec, s)
         _closing(pdf, spec)
         pdf.finish()
 
 
-def render_to_files(name: str) -> tuple[Path, Path]:
+def _pdf_section(pdf: _Pdf, spec: BriefSpec, s: Section) -> None:
+    pdf.section_break()
+    if s.kicker():
+        pdf.text(s.kicker().upper(), 7.6, LIGHT["ink3"], bold=True, gap=1)
+    pdf.text(s.title, 14, bold=True, gap=2)
+    pdf.text(s.question, 9, LIGHT["ink2"], italic=True, gap=4)
+    pdf.text(s.answer, 10.4, bold=True, gap=8)
+    for j in _section_judgments(spec, s):
+        pdf.judgment(j)
+    if s.points:
+        pdf.text("EVIDENCE", 8, LIGHT["ink2"], bold=True, gap=3)
+        for p in s.points:
+            pdf.text(p, 8.8, bullet="•", gap=2)
+        pdf.y += 6
+    for key in s.tables:
+        pdf.table(spec.tables[key])
+    for key in s.charts:
+        pdf.chart(spec.charts[key])
+    if s.caveats:
+        pdf.text(s.caveats, 7.6, LIGHT["ink3"], italic=True, gap=4)
+    for key in s.maps:
+        m = spec.maps[key]
+        map_png = _snapshot_png(m.snapshot)
+        if map_png is None:
+            continue
+        pdf.page(landscape=True)
+        pdf.text(m.title.upper(), 8, LIGHT["ink2"], bold=True, gap=2)
+        if m.caption:
+            pdf.text(m.caption, 7.6, LIGHT["ink3"], gap=4)
+        pdf.image(map_png)
+
+
+def render_to_files(name: str, preview: Path | None = None) -> tuple[Path, Path]:
     spec = load(name)
     out = get_settings().data_snapshots_dir
     html_path, pdf_path = out / f"{name}.html", out / f"{name}.pdf"
     html_path.write_text(render_html(spec), encoding="utf-8")
-    render_pdf(spec, pdf_path)
+    render_pdf(spec, pdf_path, preview)
     return html_path, pdf_path
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.reports.briefing")
     parser.add_argument("name", help="the spec data/snapshots/NAME.brief.json")
+    parser.add_argument("--preview", type=Path, help="also write each PDF page as a PNG here")
     args = parser.parse_args(argv)
-    for path in render_to_files(args.name):
+    if args.preview:
+        args.preview.mkdir(parents=True, exist_ok=True)
+    for path in render_to_files(args.name, args.preview):
         print(f"wrote {path}")
     return 0
 
