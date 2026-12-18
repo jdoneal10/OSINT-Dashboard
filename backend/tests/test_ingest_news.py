@@ -388,6 +388,24 @@ def test_listing_skips_read_more_text_for_a_better_candidate() -> None:
     assert [e.title for e in entries] == ["Aduanas asegura cocaina", None]
 
 
+def test_anam_finds_a_yearly_listing_with_a_numeric_suffix() -> None:
+    """ANAM replaced its 2026 listing with /comunicados-de-prensa-2026-2/ on 2026-12-12."""
+    registry = Path(__file__).resolve().parents[2] / "data" / "reference" / "feeds.yaml"
+    anam = next(f for f in load_feeds(registry) if f.slug == "anam")
+    content = (
+        b'<a href="/comunicados-de-prensa-2026-2/">2026</a>'
+        b'<a href="https://www.anam.gob.mx/comunicados-prensa-2025/">2025</a>'
+        b'<a href="/comunicados-de-prensa-2024/">2024</a>'
+        b'<a href="/comunicado-de-prensa-147-2026/">release</a>'
+    )
+    years = news.yearly_listings(content, "https://www.anam.gob.mx/", anam.index_pattern or "")
+    assert years == {
+        2026: "https://www.anam.gob.mx/comunicados-de-prensa-2026-2/",
+        2025: "https://www.anam.gob.mx/comunicados-prensa-2025/",
+        2024: "https://www.anam.gob.mx/comunicados-de-prensa-2024/",
+    }
+
+
 def test_listing_keeps_only_named_query_values_and_reads_card_dates() -> None:
     """FGR names each release by its ``suri`` query value; the listing is ISO-8859-1."""
     content = (FIX / "fgr-listing.html").read_bytes()
