@@ -9,6 +9,12 @@ within +/-1 day, 25 km and a compatible event type; otherwise they start a new c
 Cluster statistics (documents, independent sources, conflicting details) feed Admiralty
 scoring and the Sonnet escalation. Sources whose documents cite the same original post (an
 X status relayed by both PiX and Dataminr) count as one independent source.
+
+Distance and date alone over-merge: arrests, seizures and court steps a few km and a day
+apart chain into one cluster. Reports spanning ``DATE_CONFLICT_DAYS`` or more count as a
+conflict, so the analysis step reads them, and when it finds several incidents it returns
+which reports belong to which; ``split_cluster`` then separates them (ADR 0022). A cluster
+the owner merged is never split automatically.
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.models import (
+    Annotation,
     ClusterAssessment,
     Document,
     Event,
@@ -41,6 +48,8 @@ SIMHASH_BITS = 3  # max Hamming distance for "same text"
 WINDOW_DAYS = 14
 CLUSTER_KM = 25
 CLUSTER_DAYS = 1
+# Member reports this many days apart or more are a "dates" conflict (escalated to analysis).
+DATE_CONFLICT_DAYS = 2
 # The owner's ACLED access releases events about 12 months after they happen (latest event
 # 2025-11-12 when checked on 2026-11-12), so news clusters stay matchable for 13 months.
 ACLED_LOOKBACK_DAYS = 400
@@ -209,6 +218,8 @@ def refresh_cluster(session: Session, cluster: EventCluster) -> None:
     types = sorted({e.event_type for e in members})
     if len(types) > 1:
         conflicts["event_type"] = types
+    if (cluster.last_date - cluster.first_date).days >= DATE_CONFLICT_DAYS:
+        conflicts["dates"] = [cluster.first_date.isoformat(), cluster.last_date.isoformat()]
     cluster.conflicts = conflicts
     admin1 = {e.admin1_code for e in members if e.admin1_code}
     cluster.admin1_code = admin1.pop() if len(admin1) == 1 else None
@@ -354,6 +365,83 @@ def cluster_events(session: Session, today: dt.date | None = None) -> dict[str, 
     return counts
 
 
+def owner_merged(session: Session, cluster_id: int) -> bool:
+    """True if the owner merged another cluster into this one (``merge_clusters``)."""
+    docs = (
+        select(event_documents.c.document_id)
+        .join(Event, Event.id == event_documents.c.event_id)
+        .where(Event.cluster_id == cluster_id)
+    )
+    notes = session.scalars(
+        select(Annotation.body).where(
+            Annotation.target_table == "documents", Annotation.target_id.in_(docs)
+        )
+    )
+    return any(n.endswith(f" into {cluster_id}") and "moved from cluster" in n for n in notes)
+
+
+def split_cluster(
+    session: Session, cluster_id: int, groups: list[list[int]], why: str
+) -> list[int]:
+    """Separate a cluster that reports several incidents (ADR 0022).
+
+    ``groups`` lists event ids per incident; the first group keeps the cluster, each other
+    group gets a new one. Events in no group stay. Every touched cluster is refreshed and the
+    original's assessments are dropped, so the analysis re-runs on what is left. A note on
+    the cluster records the split. Returns the new cluster ids.
+    """
+    cluster = session.get_one(EventCluster, cluster_id)
+    members = set(session.scalars(select(Event.id).where(Event.cluster_id == cluster_id)))
+    new_ids: list[int] = []
+    moved_any = False
+    for group in groups[1:]:
+        ids = [e for e in group if e in members]
+        news = list(session.scalars(select(Event.id).where(Event.id.in_(ids), _has_doc())))
+        if not news:
+            # An ACLED event alone never makes a cluster; attach_acled may match it again.
+            if ids:
+                session.execute(update(Event).where(Event.id.in_(ids)).values(cluster_id=None))
+                session.flush()
+                moved_any = True
+            continue
+        first = session.get_one(Event, news[0])
+        new = EventCluster(
+            first_date=first.event_date,
+            last_date=first.event_date,
+            event_type=first.event_type,
+            admin1_code=first.admin1_code,
+        )
+        session.add(new)
+        session.flush()
+        session.execute(update(Event).where(Event.id.in_(ids)).values(cluster_id=new.id))
+        session.flush()
+        refresh_cluster(session, new)
+        new_ids.append(new.id)
+    if not new_ids and not moved_any:
+        return []
+    session.execute(delete(ClusterAssessment).where(ClusterAssessment.cluster_id == cluster_id))
+    session.flush()
+    refresh_cluster(session, cluster)
+    session.add(
+        Annotation(
+            target_table="event_clusters",
+            target_id=cluster_id,
+            body=f"Split by analysis: incidents moved to clusters {new_ids}. {why}",
+        )
+    )
+    session.flush()
+    return new_ids
+
+
+def refresh_all(session: Session) -> int:
+    """Recompute every cluster's statistics and conflicts (after a rule change)."""
+    clusters = list(session.scalars(select(EventCluster)))
+    for cluster in clusters:
+        if session.scalar(select(func.count()).where(Event.cluster_id == cluster.id)):
+            refresh_cluster(session, cluster)
+    return len(clusters)
+
+
 def merge_clusters(session: Session, keep: int, drop: int) -> int:
     """Owner correction: move cluster ``drop``'s events into ``keep`` when clustering split
     one incident (reports a day apart, or one without a point). Both clusters are refreshed by
@@ -377,16 +465,24 @@ def merge_clusters(session: Session, keep: int, drop: int) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.enrich.dedupe")
-    parser.add_argument(
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument(
         "--merge",
         nargs=2,
         type=int,
         metavar=("KEEP", "DROP"),
-        required=True,
         help="move cluster DROP's events into KEEP (one incident, split)",
+    )
+    action.add_argument(
+        "--refresh",
+        action="store_true",
+        help="recompute every cluster's statistics and conflicts (after a rule change)",
     )
     args = parser.parse_args(argv)
     with session_factory()() as session, session.begin():
+        if args.refresh:
+            print(f"refreshed {refresh_all(session)} cluster(s)")
+            return 0
         n = merge_clusters(session, *args.merge)
     print(f"moved {n} event(s) from cluster {args.merge[1]} into {args.merge[0]}")
     return 0

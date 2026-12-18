@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -177,7 +177,11 @@ def test_analysis_includes_and_cites_acled(seeded: Session) -> None:
     seeded.commit()
     payload = _assessment([ids["doc"]]) | {"cited_acled_event_ids": [ids["match"]]}
     fake = _sonnet(payload)
-    assert analyze.run_analyze(gateway=Gateway(fake)) == {"assessed": 1, "quarantined": 0}
+    assert analyze.run_analyze(gateway=Gateway(fake)) == {
+        "assessed": 1,
+        "quarantined": 0,
+        "split": 0,
+    }
     prompt = fake.requests[0]["messages"][0]["content"]
     assert f"[acled event {ids['match']}]" in prompt
     assert seeded.scalars(select(ClusterAssessment)).one().cited_event_ids == [ids["match"]]
@@ -191,6 +195,7 @@ def test_invented_acled_citation_is_quarantined(seeded: Session) -> None:
     assert analyze.run_analyze(gateway=Gateway(_sonnet(payload))) == {
         "assessed": 0,
         "quarantined": 1,
+        "split": 0,
     }
 
 
@@ -266,24 +271,33 @@ def _assessment(cited: list[int]) -> dict[str, Any]:
         "resolved": {"fatalities": 3, "municipality": "Culiacán", "event_type": "Battles"},
         "cited_document_ids": cited,
         "cited_acled_event_ids": [],
+        "incidents": [],
     }
 
 
 def test_analysis_stores_cited_assessment(seeded: Session) -> None:
     cid, docs = _conflicted_cluster(seeded)
     fake = _sonnet(_assessment(docs))
-    assert analyze.run_analyze(gateway=Gateway(fake)) == {"assessed": 1, "quarantined": 0}
+    assert analyze.run_analyze(gateway=Gateway(fake)) == {
+        "assessed": 1,
+        "quarantined": 0,
+        "split": 0,
+    }
     a = seeded.scalars(select(ClusterAssessment)).one()
     assert (a.cluster_id, a.likelihood, a.analytic_confidence) == (cid, "likely", "moderate")
     assert a.cited_document_ids == docs
     assert "[document" in fake.requests[0]["messages"][0]["content"]
-    assert analyze.run_analyze(gateway=Gateway(fake)) == {"assessed": 0, "quarantined": 0}
+    assert analyze.run_analyze(gateway=Gateway(fake)) == {
+        "assessed": 0,
+        "quarantined": 0,
+        "split": 0,
+    }
 
 
 def test_invented_citation_is_quarantined(seeded: Session) -> None:
     _conflicted_cluster(seeded)
     out = analyze.run_analyze(gateway=Gateway(_sonnet(_assessment([999_999]))))
-    assert out == {"assessed": 0, "quarantined": 1}
+    assert out == {"assessed": 0, "quarantined": 1, "split": 0}
     q = seeded.scalars(select(LLMQuarantine).where(LLMQuarantine.stage == "analyze")).one()
     assert "999999" in (q.error or "")
 
@@ -292,7 +306,7 @@ def test_a_valid_retry_resolves_the_clusters_quarantine(seeded: Session) -> None
     _, docs = _conflicted_cluster(seeded)
     analyze.run_analyze(gateway=Gateway(_sonnet(_assessment([999_999]))))
     out = analyze.run_analyze(gateway=Gateway(_sonnet(_assessment(docs))))
-    assert out == {"assessed": 1, "quarantined": 0}
+    assert out == {"assessed": 1, "quarantined": 0, "split": 0}
     seeded.expire_all()
     q = seeded.scalars(select(LLMQuarantine).where(LLMQuarantine.stage == "analyze")).one()
     assert q.resolved
@@ -302,9 +316,17 @@ def test_a_cluster_quarantined_three_times_waits_for_the_owner(seeded: Session) 
     _conflicted_cluster(seeded)
     bad = _sonnet(_assessment([999_999]))
     for _ in range(analyze.MAX_QUARANTINES):
-        assert analyze.run_analyze(gateway=Gateway(bad)) == {"assessed": 0, "quarantined": 1}
+        assert analyze.run_analyze(gateway=Gateway(bad)) == {
+            "assessed": 0,
+            "quarantined": 1,
+            "split": 0,
+        }
     calls = len(bad.requests)
-    assert analyze.run_analyze(gateway=Gateway(bad)) == {"assessed": 0, "quarantined": 0}
+    assert analyze.run_analyze(gateway=Gateway(bad)) == {
+        "assessed": 0,
+        "quarantined": 0,
+        "split": 0,
+    }
     assert len(bad.requests) == calls  # no further Sonnet call
     # The owner resolving an entry lets the cluster run again.
     seeded.expire_all()
@@ -312,7 +334,11 @@ def test_a_cluster_quarantined_three_times_waits_for_the_owner(seeded: Session) 
     assert first is not None
     first.resolved = True
     seeded.commit()
-    assert analyze.run_analyze(gateway=Gateway(bad)) == {"assessed": 0, "quarantined": 1}
+    assert analyze.run_analyze(gateway=Gateway(bad)) == {
+        "assessed": 0,
+        "quarantined": 1,
+        "split": 0,
+    }
 
 
 # --------------------------------------------------------------------------- pipeline
@@ -348,3 +374,119 @@ def test_owner_merges_a_split_incident(seeded: Session) -> None:
     assert any(n.startswith("Hand-corrected:") for n in notes)
     with pytest.raises(ValueError, match="cannot merge"):
         dedupe.merge_clusters(seeded, keep, keep)
+
+
+# --------------------------------------------------------------------------- splitting (ADR 0022)
+
+
+def _mixed_cluster(session: Session) -> tuple[int, list[int], list[int]]:
+    """Two reports a few km and a day apart that clustering joined: cluster, docs, events."""
+    s1, s2 = _source(session, "out-a", "A"), _source(session, "out-b", "B")
+    d1, d2 = _doc(session, s1, "a"), _doc(session, s2, "b")
+    e1 = _event(session, s1, d1, "a:e0", -107.39, 24.80, fatalities=3)
+    e2 = _event(session, s2, d2, "b:e0", -107.38, 24.80, fatalities=0, day=11)
+    dedupe.cluster_events(session)
+    session.commit()
+    cid = session.scalars(select(EventCluster.id)).one()
+    return cid, [d1, d2], [e1, e2]
+
+
+def _split(docs: list[int], groups: list[list[int]]) -> dict[str, Any]:
+    return _assessment(docs) | {
+        "same_incident": False,
+        "incidents": [
+            {"event_ids": g, "acled_event_ids": [], "label": f"incident {i}"}
+            for i, g in enumerate(groups)
+        ],
+    }
+
+
+def test_reports_days_apart_are_a_dates_conflict(seeded: Session) -> None:
+    sid = _source(seeded, "out-a", "B")
+    _event(seeded, sid, _doc(seeded, sid, "a"), "a:e0", -107.39, 24.80, day=10)
+    _event(seeded, sid, _doc(seeded, sid, "b"), "b:e0", -107.38, 24.80, day=11)
+    dedupe.cluster_events(seeded)
+    assert "dates" not in seeded.scalars(select(EventCluster)).one().conflicts
+    # A later pass chains the next day onto the cluster's grown date range.
+    _event(seeded, sid, _doc(seeded, sid, "c"), "c:e0", -107.38, 24.80, day=12)
+    dedupe.cluster_events(seeded)
+    cluster = seeded.scalars(select(EventCluster)).one()
+    assert cluster.conflicts["dates"] == ["2026-11-10", "2026-11-12"]
+
+
+def test_analysis_splits_a_cluster_of_two_incidents(seeded: Session) -> None:
+    cid, docs, (e1, e2) = _mixed_cluster(seeded)
+    fake = _sonnet(_split(docs, [[e1], [e2]]))
+    out = analyze.run_analyze(gateway=Gateway(fake))
+    assert out == {"assessed": 1, "quarantined": 0, "split": 1}
+    assert f"event {e1}]" in fake.requests[0]["messages"][0]["content"]
+    seeded.expire_all()
+    assert seeded.get_one(Event, e1).cluster_id == cid
+    new = seeded.get_one(Event, e2).cluster_id
+    assert new not in (None, cid)
+    assert seeded.get_one(EventCluster, cid).n_events == 1
+    assert seeded.get_one(EventCluster, new).n_events == 1
+    # The assessment is about the first incident, so it stays with the cluster that kept it.
+    assert seeded.scalars(select(ClusterAssessment.cluster_id)).all() == [cid]
+    note = seeded.scalars(
+        select(Annotation.body).where(Annotation.target_table == "event_clusters")
+    ).one()
+    assert f"[{new}]" in note
+    assert "incident 1" in note
+    assert dedupe.cluster_events(seeded)["joined"] == 0  # clustering leaves the split alone
+
+
+def test_a_left_out_event_stays_with_the_first_incident(seeded: Session) -> None:
+    cid, docs, (e1, e2) = _mixed_cluster(seeded)
+    sid = seeded.scalars(select(Source.id).where(Source.slug == "out-a")).one()
+    e3 = _event(seeded, sid, _doc(seeded, sid, "c"), "c:e0", -107.39, 24.80, day=10)
+    dedupe.cluster_events(seeded)
+    seeded.commit()
+    analyze.run_analyze(gateway=Gateway(_sonnet(_split(docs, [[e1], [e2]]))))
+    seeded.expire_all()
+    assert seeded.get_one(Event, e3).cluster_id == cid
+
+
+@pytest.mark.parametrize("bad", ["unknown", "twice"])
+def test_an_invalid_incident_list_is_quarantined(seeded: Session, bad: str) -> None:
+    cid, docs, (e1, e2) = _mixed_cluster(seeded)
+    groups = [[e1], [999_999]] if bad == "unknown" else [[e1, e2], [e2]]
+    out = analyze.run_analyze(gateway=Gateway(_sonnet(_split(docs, groups))))
+    assert out == {"assessed": 0, "quarantined": 1, "split": 0}
+    seeded.expire_all()
+    assert seeded.get_one(Event, e2).cluster_id == cid
+
+
+def test_an_owner_merged_cluster_is_never_split(seeded: Session) -> None:
+    sid = _source(seeded, "merge-test", "B")
+    a, b = _doc(seeded, sid, "a", status="extracted"), _doc(seeded, sid, "b", status="extracted")
+    e1 = _event(seeded, sid, a, "a", -107.39, 24.80, day=10, fatalities=3)
+    e2 = _event(seeded, sid, b, "b", -105.0, 22.0, day=14, fatalities=5)
+    dedupe.cluster_events(seeded)
+    keep, drop = sorted(set(seeded.scalars(select(Event.cluster_id))))
+    dedupe.merge_clusters(seeded, keep, drop)
+    seeded.commit()
+    out = analyze.run_analyze(gateway=Gateway(_sonnet(_split([a, b], [[e1], [e2]]))))
+    assert out == {"assessed": 1, "quarantined": 0, "split": 0}
+    seeded.expire_all()
+    assert {seeded.get_one(Event, e).cluster_id for e in (e1, e2)} == {keep}
+
+
+def test_an_answer_for_a_cluster_that_changed_meanwhile_is_dropped(seeded: Session) -> None:
+    cid, docs, (e1, e2) = _mixed_cluster(seeded)
+    fake = _sonnet(_split(docs, [[e1], [e2]]))
+
+    def moved_meanwhile(**kw: Any) -> Any:
+        # Another run splits the cluster while this one waits for the model.
+        seeded.execute(update(Event).where(Event.id == e2).values(cluster_id=None))
+        seeded.commit()
+        fake.requests.append(kw)
+        return reply
+
+    reply = fake.beta.messages.create()
+    fake.requests.clear()
+    fake.beta.messages.create = moved_meanwhile
+    out = analyze.run_analyze(gateway=Gateway(fake))
+    assert out == {"assessed": 0, "quarantined": 0, "split": 0}
+    assert seeded.scalars(select(ClusterAssessment)).all() == []
+    assert seeded.get_one(Event, e1).cluster_id == cid

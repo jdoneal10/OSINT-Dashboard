@@ -1,12 +1,18 @@
 """Sonnet analytic layer: corroboration judgments for clusters with conflicting reports.
 
-Only clusters whose member reports disagree (fatalities, municipality, event type) are
-escalated, newest first, capped per run. Inputs are the cluster's news-derived events with
-their documents' English summaries, plus the matched ACLED event when one is attached
-(ACLED's written consent, ADR 0006). Everything is declared as provenance to the gateway.
+Only clusters whose member reports disagree (fatalities, municipality, event type, or dates
+two or more days apart) are escalated, newest first, capped per run. Inputs are the
+cluster's news-derived events with their documents' English summaries, plus the matched
+ACLED event when one is attached (ACLED's written consent, ADR 0006). Everything is
+declared as provenance to the gateway.
 
 Output uses ICD 203 estimative language. Every judgment must cite document or ACLED event ids
 that were actually provided; an assessment citing anything else is quarantined, not stored.
+
+When the reports describe several incidents, the model also says which news events belong to
+which incident, and the cluster is split on that (ADR 0022): the first incident keeps the
+cluster, the others get new clusters, and the analysis re-runs on each part that still has a
+conflict. A cluster the owner merged is never split.
 
 A quarantined cluster is tried again on later passes, up to ``MAX_QUARANTINES`` open
 quarantine entries; after that it waits for the owner, who resolves an entry to let it run
@@ -32,13 +38,15 @@ from app.db.models import (
     event_documents,
 )
 from app.db.session import session_factory
+from app.enrich.dedupe import owner_merged, split_cluster
 from app.enrich.llm.client import BudgetPausedError, Gateway, Provenance
 from app.enrich.llm.pricing import SONNET
 from app.ingest.publication import published_day
 
 log = logging.getLogger(__name__)
 
-PROMPT_VERSION = "analyze-v2"  # v2: ACLED events as corroborating records (ADR 0006)
+# v2: ACLED events as corroborating records (ADR 0006); v3: incidents, for splitting (ADR 0022)
+PROMPT_VERSION = "analyze-v3"
 MAX_QUARANTINES = 3  # open analyze quarantine entries before a cluster waits for the owner
 ICD203 = Literal[
     "almost no chance",
@@ -70,7 +78,14 @@ with them is not fully independent.
 - Cite the document ids and ACLED event ids that support each judgment, using only ids \
 given in the input; cite at least one document.
 - Never name individual people; refer to roles.
-- Keep "judgment" under 120 words."""
+- Keep "judgment" under 120 words.
+- The reports were grouped by place and date only, so they may describe several separate \
+incidents. Each report line is labeled with its news event id. If they describe one \
+incident, set same_incident true and leave incidents empty. If not, set same_incident false \
+and list the incidents: each gives the news event ids that describe it, the ACLED event ids \
+that describe it, and a label under 15 words with no names. Put every news event id in \
+exactly one incident, and list first the incident most reports describe. Write the judgment \
+and resolved fields about that first incident."""
 
 
 class Resolved(BaseModel):
@@ -79,8 +94,17 @@ class Resolved(BaseModel):
     event_type: str | None
 
 
+class IncidentOut(BaseModel):
+    event_ids: list[int] = Field(min_length=1, description="News event ids in this incident")
+    acled_event_ids: list[int] = Field(description="ACLED event ids in this incident, if any")
+    label: str = Field(description="What happened, under 15 words, no names")
+
+
 class AssessmentOut(BaseModel):
     same_incident: bool = Field(description="Do the reports describe one incident?")
+    incidents: list[IncidentOut] = Field(
+        description="When same_incident is false: every incident, the main one first"
+    )
     judgment: str
     likelihood: ICD203
     analytic_confidence: Literal["low", "moderate", "high"]
@@ -125,7 +149,7 @@ def build_input(
             if doc.id not in doc_ids:
                 doc_ids.append(doc.id)
             lines.append(
-                f"[document {doc.id}] {src_name} (reliability {grade}), published "
+                f"[document {doc.id}, event {ev.id}] {src_name} (reliability {grade}), published "
                 f"{published_day(doc, slug) if doc.published_at else 'unknown'}\n"
                 f"  reported: type={ev.event_type}; date={ev.event_date}; "
                 f"fatalities={ev.fatalities}; place={ev.location_name}, {ev.admin2_name}, "
@@ -134,7 +158,43 @@ def build_input(
     return "\n".join(lines), doc_ids, [e.id for e in events], acled_ids
 
 
-def needs_analysis(session: Session, limit: int) -> list[int]:
+def _changed(session: Session, cid: int, event_ids: list[int]) -> bool:
+    members = set(session.scalars(select(Event.id).where(Event.cluster_id == cid)))
+    assessed = session.scalar(
+        select(func.count()).where(
+            ClusterAssessment.cluster_id == cid, ClusterAssessment.prompt_version == PROMPT_VERSION
+        )
+    )
+    return members != set(event_ids) or bool(assessed)
+
+
+def incident_groups(
+    out: AssessmentOut, event_ids: list[int], acled_ids: list[int]
+) -> tuple[list[list[int]], str]:
+    """Event-id groups to split on, and a validation problem ("" if none).
+
+    Nothing to split when the reports are one incident or the model gives fewer than two
+    incidents. Ids outside the input, or an id in two incidents, invalidate the answer; a
+    news event the model left out stays with the first incident."""
+    if out.same_incident or len(out.incidents) < 2:
+        return [], ""
+    listed = [e for inc in out.incidents for e in (*inc.event_ids, *inc.acled_event_ids)]
+    unknown = sorted(set(listed) - set(event_ids))
+    if unknown:
+        return [], f"incident ids not in input: {unknown}"
+    if len(listed) != len(set(listed)):
+        return [], "an event id is in two incidents"
+    if any(e in acled_ids for inc in out.incidents for e in inc.event_ids) or any(
+        e not in acled_ids for inc in out.incidents for e in inc.acled_event_ids
+    ):
+        return [], "news and ACLED event ids swapped"
+    groups = [[*inc.event_ids, *inc.acled_event_ids] for inc in out.incidents]
+    missing = [e for e in event_ids if e not in listed and e not in acled_ids]
+    groups[0].extend(missing)
+    return groups, ""
+
+
+def needs_analysis(session: Session, limit: int, *, oldest_first: bool = False) -> list[int]:
     assessed = select(ClusterAssessment.cluster_id).where(
         ClusterAssessment.prompt_version == PROMPT_VERSION
     )
@@ -156,17 +216,23 @@ def needs_analysis(session: Session, limit: int) -> list[int]:
                 EventCluster.id.not_in(assessed),
                 EventCluster.id.not_in(held),
             )
-            .order_by(EventCluster.last_date.desc())
+            .order_by(
+                EventCluster.last_date.asc() if oldest_first else EventCluster.last_date.desc()
+            )
             .limit(limit)
         )
     )
 
 
-def run_analyze(limit: int = 20, gateway: Gateway | None = None) -> dict[str, int]:
+def run_analyze(
+    limit: int = 20, gateway: Gateway | None = None, *, oldest_first: bool = False
+) -> dict[str, int]:
+    """Assess up to ``limit`` conflicted clusters. ``oldest_first`` is for a backlog run by
+    hand while the pipeline works newest first."""
     gateway = gateway or Gateway()
-    counts = {"assessed": 0, "quarantined": 0}
+    counts = {"assessed": 0, "quarantined": 0, "split": 0}
     with session_factory()() as session:
-        ids = needs_analysis(session, limit)
+        ids = needs_analysis(session, limit, oldest_first=oldest_first)
     for cid in ids:
         with session_factory()() as session:
             cluster = session.get_one(EventCluster, cid)
@@ -191,17 +257,25 @@ def run_analyze(limit: int = 20, gateway: Gateway | None = None) -> dict[str, in
             log.warning("budget paused; stopping analysis")
             break
         with session_factory()() as session, session.begin():
+            if _changed(session, cid, event_ids):
+                # Another run assessed or split the cluster meanwhile; the answer is stale.
+                log.info("cluster %d changed during analysis; answer not stored", cid)
+                continue
             out = result.parsed
-            bad_cites = (
-                sorted(
+            problems: list[str] = []
+            groups: list[list[int]] = []
+            if out is not None:
+                bad_cites = sorted(
                     (set(out.cited_document_ids) - set(doc_ids))
                     | (set(out.cited_acled_event_ids) - set(acled_ids))
                 )
-                if out
-                else []
-            )
-            if not result.ok or out is None or bad_cites:
-                if out is not None and bad_cites:
+                if bad_cites:
+                    problems.append(f"cited ids not in input: {bad_cites}")
+                groups, bad_groups = incident_groups(out, event_ids, acled_ids)
+                if bad_groups:
+                    problems.append(bad_groups)
+            if not result.ok or out is None or problems:
+                if out is not None and problems:
                     session.add(
                         LLMQuarantine(
                             stage="analyze",
@@ -210,12 +284,16 @@ def run_analyze(limit: int = 20, gateway: Gateway | None = None) -> dict[str, in
                             model=SONNET,
                             prompt_version=PROMPT_VERSION,
                             reason="validation",
-                            error=f"cited ids not in input: {bad_cites}",
+                            error="; ".join(problems),
                             raw_output=out.model_dump_json(),
                         )
                     )
                 counts["quarantined"] += 1
                 continue
+            if groups and not owner_merged(session, cid):
+                labels = "; ".join(f"({i}) {inc.label}" for i, inc in enumerate(out.incidents, 1))
+                if split_cluster(session, cid, groups, why=f"{PROMPT_VERSION}: {labels}"):
+                    counts["split"] += 1
             session.add(
                 ClusterAssessment(
                     cluster_id=cid,
